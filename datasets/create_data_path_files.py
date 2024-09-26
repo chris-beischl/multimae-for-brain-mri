@@ -4,12 +4,25 @@ import json
 
 # can be both dir or previously generated json file
 sources = [
-   "/home/cerdur/unibrain/datasets/bratsmets_paths_train.json",
-   "/home/cerdur/unibrain/datasets/glioma_paths_train.json"
+    "/vol/aimspace/projects/bratsmets/Validation",
+    "/u/home/erdur/aimspace-data/AURORA/Test_Set",
+    "/vol/aimspace/datasets/glioma/glioma_public/tcga",
+    "/vol/aimspace/datasets/glioma/glioma_public/tum_glioma",
+    "/vol/aimspace/datasets/glioma/glioma_public/rembrandt"
+    # "/vol/aimspace/datasets/glioma/glioma_public/ucsf_glioma",
+    # "/u/home/erdur/aimspace-data/AURORA/Training_Set",
+
+#    "/vol/aimspace/datasets/glioma/glioma_public/brats_2021_train",
+#    "/vol/aimspace/datasets/glioma/glioma_public/brats_2021_valid",
+#    "/vol/aimspace/datasets/glioma/glioma_public/erasmus",
+#    "/vol/aimspace/datasets/glioma/glioma_public/lumiere",
+#    "/vol/aimspace/datasets/glioma/glioma_public/upenn_gbm",
+#    "/vol/aimspace/projects/bratsmets/Training_new",
+    
 ]
 train_split = 1.0
 
-target_filename = "brats_paths_train.json"
+target_filename = "paths_all_test.json"
 
 
 if __name__ == '__main__':
@@ -18,11 +31,18 @@ if __name__ == '__main__':
 
     patients = []
     for src in sources:
+        print("Processing source: ", src)
         src = Path(src)
         if src.is_file():
-            patients.extend(json.load(open(src,"r")))
+            files = json.load(open(src,"r"))
+            print("Found ", len(files), " patients")
+            patients.extend(files)
         elif src.is_dir():
-            patients.extend([str(p) for p in src.glob("*/*") if p.is_dir()])
+            files = [str(p) for p in src.glob("*/*") if p.is_dir()]
+            print("Found ", len(files), " patients")
+            patients.extend(files)
+
+    print("Total patients: ", len(patients))
 
     if train_split < 1.0:
         patients_train, patients_val = train_test_split(patients, train_size=train_split, random_state=42)

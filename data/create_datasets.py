@@ -130,6 +130,8 @@ def get_datasets(cfg):
     else:
         lookup_data = train_data
         cfg.datasets.lookup_paths_json = cfg.datasets.train_paths_json
+    if not cfg.testing.use_adaptive_thresholds:
+        lookup_data = lookup_data[:1] #placeholder 
 
     # Read transforms
     train_transform_list = []
