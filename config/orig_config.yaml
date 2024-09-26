@@ -1,0 +1,74 @@
+disease_book: /path/to/dis_description.json
+disease_order: /path/to/dis_order.json
+label_file: /path/to/label.npy
+anatomy_order: /path/to/anatomy_order.json
+report_observe: /path/to/report_observe_fuse_global.npy
+test_file: /path/to/test_data_path.json
+text_encoder: xmcmic/Med-KEBERT
+train_file: /path/to/train_data_path.json
+valid_file: /path/to/val_data_path.json
+
+test_batch_size: 16
+batch_size: 16
+
+augment: True
+
+optimizer: {opt: adam, lr: 2e-4, weight_decay: 1e-5, amsgrad: True}
+schedular: {sched: poly, lr: 2e-4, power: 0.9, epochs: 100}
+
+
+attribute_set_size: 1
+
+res_base_model: resnet34
+model_depth: 34
+# model_type: resnet
+pretrain_path: /pretrained_weights/resnet_34.pth
+resnet_shortcut: B
+
+4_image_encoder: false
+H: 4
+N: 4
+alpha: 0.4
+
+attention: false
+
+conv1_t_size: 7
+conv1_t_stride: 1
+d_model: 768
+gpu_id: [0]
+
+dropout: 0.1
+exclude_class: false
+fea_width: 197
+
+image_res: 224
+in_channels: 1
+input_D: 16 # useless
+input_H: 224
+input_W: 224
+
+la: false
+la_alpha: 1
+
+mlm_probability: 0.15
+
+momentum: 0.995
+
+no_cuda: false
+no_max_pool: false
+num_classes: 13
+num_queries: 75 # useless
+num_sentences: 12   # useless
+num_tokens: 32 # useless
+
+out_feature: 768
+patch_size: 16
+
+queue_size: 8192 # useless
+
+
+seperate_classifier: false
+shuffle_ratio: 0.5 # useless
+temp: 0.07
+
+vision_width: 768 # useless

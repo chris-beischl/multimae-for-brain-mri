@@ -1,0 +1,270 @@
+import json
+from pathlib import Path
+# from typing import List, Optional, Tuple, Union
+import numpy as np
+import pandas as pd
+# from math import ceil
+from sklearn.model_selection import train_test_split #, KFold, StratifiedKFold
+from monai.data import Dataset, PersistentDataset, CacheDataset, list_data_collate
+from monai.data.utils import no_collation
+import monai.transforms as transforms
+from torch.utils.data import DataLoader
+from torch import tensor, zeros
+# from pytorch_lightning.trainer.supporters import CombinedLoader
+
+def get_patient_dict(path: str, cfg, disease_order, df, label_key):
+    patient = Path(path)
+    parts = patient.parts
+    dataset = parts[-3]
+    patient_id =  parts[-2] 
+    images = []
+    for seq_name in cfg.datasets.sequences_to_use:
+        if seq_name != "seg":
+            try:
+                imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
+                if len(imgs) > 1:
+                    imgs = list(filter(lambda x: "sri" in str(x),imgs))
+                images.append(str(imgs[0]))
+            except IndexError:
+                if seq_name == "fla":
+                    seq_name = "flair"
+                imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
+                if len(imgs) > 1:
+                    imgs = list(filter(lambda x: "sri" in str(x),imgs))
+                images.append(str(imgs[0]))
+                
+    # images = [
+    #     str(list(patient.glob(f"*{seq_name}.nii.gz"))[0])
+    #     for seq_name in cfg.datasets.sequences_to_use
+    #     if seq_name != "seg"
+    # ]
+    patient_dict = {"dataset": dataset, "patient_id": patient_id, "images": images}
+    if 'seg' in cfg.datasets.sequences_to_use:
+        patient_dict["seg"] = list(patient.glob(f"*seg*"))[0]
+    try:
+        # label = str(df.loc[patient_id][label_key])
+        labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
+        patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
+    except KeyError:
+        # try aurora naming convention
+        patient_id = parts[-1] + "_" + parts[-2] 
+        patient_dict["patient_id"] = patient_id
+        labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
+        patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
+        
+    return patient_dict
+
+def get_datasets(cfg):
+    """
+    Assuming folder structure:
+
+    data_path / CTs
+    """
+    print("Creating datasets...")
+
+    train_paths = cfg.datasets.train_paths_json.expanduser().resolve()
+    with open(train_paths, "r") as f:
+        train_patients = json.load(f)
+    val_paths = cfg.datasets.val_paths_json.expanduser().resolve()
+    with open(val_paths, "r") as f:
+        val_patients = json.load(f)
+    test_paths = cfg.datasets.test_paths_json.expanduser().resolve()
+    with open(test_paths, "r") as f:
+        test_patients = json.load(f)
+    
+    # train_patients = []
+    # for pth in cfg.datasets.train_paths:
+    #     pth = pth.expanduser().resolve()
+    #     patients += [patient for patient in sorted(pth.glob("*/*")) if patient.is_dir()]
+    # test_patients = []
+    # for pth in cfg.datasets.test_paths:
+    #     pth = pth.expanduser().resolve()                       
+    #     patients += [patient for patient in sorted(pth.glob("*/*")) if patient.is_dir()]
+    
+    # labels
+    df = pd.read_csv(cfg.datasets.label_csv.expanduser().resolve())
+    df = df.set_index("Patient")
+    label_key = cfg.datasets.label_name
+    # label_lookup = cfg.datasets.label_lookup[label_key]
+    df = df.dropna(subset=[label_key])
+    disease_order = json.load(open(cfg.datasets.disease_order.expanduser().resolve(),"r"))
+    num_labels = len(disease_order)
+
+    # Construct dataset as a list(dict) containing relevant MRI sequences
+    train_data = []
+    train_labels = []
+    for patient in train_patients:
+        try: 
+            patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+        except Exception as e:
+            continue
+        train_data.append(patient_dict)
+
+    val_data = []
+    for patient in val_patients:
+        try: 
+            patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+        except:
+            continue
+        val_data.append(patient_dict)
+    
+    test_data = []
+    for patient in test_patients:
+        try: 
+            patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+        except:
+            continue
+        test_data.append(patient_dict)
+
+    if cfg.datasets.lookup_paths_json:
+        lookup_paths = cfg.datasets.lookup_paths_json.expanduser().resolve()
+        with open(lookup_paths, "r") as f:
+            lookup_patients = json.load(f)
+        lookup_data = []
+        for patient in lookup_patients:
+            try: 
+                patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+            except:
+                continue
+            lookup_data.append(patient_dict)
+    else:
+        lookup_data = train_data
+        cfg.datasets.lookup_paths_json = cfg.datasets.train_paths_json
+
+    # Read transforms
+    train_transform_list = []
+    for name, options in cfg.transforms.train.items():    
+        train_transform_list.append(getattr(transforms, name)(**options))
+
+    test_transform_list = []
+    for name, options in cfg.transforms.test.items():
+        test_transform_list.append(getattr(transforms, name)(**options))  # empty if no test transforms given
+
+    # Define transforms
+    keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
+    default_transforms = [
+        transforms.LoadImageD(keys=keys,image_only=False,ensure_channel_first=True),
+        transforms.Orientationd(keys=keys, axcodes="RAS"),
+        transforms.ScaleIntensityRangePercentilesd(
+            keys=keys,
+            lower=0.5,
+            upper=99.5,
+            b_min=0,
+            b_max=1,
+            clip=True,
+            relative=False,
+            channel_wise=True,
+        ),
+        transforms.EnsureTyped(keys=keys,dtype=np.float32),
+        transforms.ToTensord(keys=keys),
+    ]
+
+    train_transforms = transforms.Compose(
+        [*default_transforms[:-1], *train_transform_list, default_transforms[-1]]
+    ) 
+    test_transforms = transforms.Compose(
+        [*default_transforms[:-1], *test_transform_list, default_transforms[-1]]
+    )
+
+    return (train_data, val_data), (test_data, lookup_data), train_transforms, test_transforms
+
+def read_splits(train_data, splits):
+    train_split = []
+    # train_events = []
+    val_split = []
+    for patient in train_data:
+            if patient["patient_id"] in splits["train"]:
+                train_split.append(patient)
+                # train_events.append(patient["labels"][0])
+            elif patient["patient_id"] in splits["val"]:
+                val_split.append(patient)
+            else:
+                continue 
+    return (train_split, val_split) 
+
+
+def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_transforms):
+    
+    train_data, val_data = train_val_split
+    test_data, lookup_data = test_data
+
+    # define datasets
+    if cfg.datasets.cache_dir:
+        cache = cfg.datasets.cache_dir.expanduser().resolve()
+        cache = cache / cfg.general.run_id
+        [
+            dir.mkdir(parents=True, exist_ok=True)
+            for dir in [cache, cache / "train", cache / "val", cache / "test"]
+        ]
+
+        print(f"Using persistent dataset cached in {cache}")
+        train_dataset = PersistentDataset(
+            data=train_data, transform=train_transforms, cache_dir=cache / "train"
+        )
+        val_dataset = PersistentDataset(
+            data=val_data, transform=test_transforms, cache_dir=cache / "val"
+        )
+        test_dataset = PersistentDataset(
+            data=test_data, transform=test_transforms, cache_dir=cache / "test"
+        )
+        lookup_dataset = PersistentDataset(
+            data=lookup_data, transform=test_transforms, cache_dir=cache / "train"
+        )
+    elif cfg.datasets.cached_dataset:
+        print(f"Using cached dataset")
+        cache_train = float(cfg.general.train)
+        train_dataset = CacheDataset(data=train_data, transform=train_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers)
+        val_dataset = CacheDataset(data=val_data, transform=test_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers)
+        # maybe no need to keep test in cache during training
+        cache_test = float(not cfg.general.train)
+        test_dataset = CacheDataset(data=test_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)
+        lookup_dataset = CacheDataset(data=lookup_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)
+    else:
+        train_dataset = Dataset(data=train_data, transform=train_transforms)
+        val_dataset = Dataset(data=val_data, transform=test_transforms)
+        test_dataset = Dataset(data=test_data, transform=test_transforms)
+        lookup_dataset = Dataset(data=lookup_data, transform=test_transforms)
+
+    # define dataloaders
+
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=cfg.loader.batch_size.train,
+        num_workers=cfg.loader.num_workers,
+        collate_fn=list_data_collate,
+        shuffle=cfg.loader.shuffle.train,
+    )
+
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=cfg.loader.batch_size.test,
+        num_workers=cfg.loader.num_workers,
+        collate_fn=list_data_collate,
+        shuffle=cfg.loader.shuffle.test,
+    )
+
+    test_loader = DataLoader(
+        test_dataset,
+        batch_size=cfg.loader.batch_size.test,
+        num_workers=cfg.loader.num_workers,
+        collate_fn=list_data_collate,
+        shuffle=cfg.loader.shuffle.test,
+    )
+    lookup_loader = DataLoader(
+        lookup_dataset,
+        batch_size=cfg.loader.batch_size.test,
+        num_workers=cfg.loader.num_workers,
+        collate_fn=list_data_collate,
+        shuffle=cfg.loader.shuffle.test,
+    )
+
+
+    print("#" * 45 + " DataLoaders created " + "#" * 45)
+    print(
+        f"Training images: {len(train_dataset)}",
+        f"Validation images: {len(val_dataset)}",
+        f"Test images: {len(test_dataset)}",
+        sep="\n",
+    )
+
+    return train_loader, [lookup_loader,val_loader], [lookup_loader,test_loader]

@@ -1,0 +1,9 @@
+from torch.nn import BCELoss, CrossEntropyLoss, MSELoss, L1Loss, HuberLoss
+# from monai.losses import *
+from loss.bcewithlogits import BCEWithLogitsLoss
+from loss.combinedloss import CombinedLoss
+# from loss.soft_mcc_torch import SoftMCCLoss, SoftMCCWithLogitsLoss
+# from loss.soft_f1_torch import SoftF1LossWithLogits, SoftF1NLLLoss, SoftF1LossMinorityClass, SoftF1NLLLossMinorityClass
+
+# __all__ = ["CombinedLoss", "BCELoss"]
+# __all__.extend(dir(nn))
