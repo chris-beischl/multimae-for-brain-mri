@@ -7,7 +7,7 @@ name: example_experiment
 general:
   train: True  
   test: True  # True
-  gpus: 1 # 1 for GPU, 0 for CPU
+  gpus: 2 # 1 for GPU, 0 for CPU
   seed: 0
   log_pth: ./logs #directory to create a subdirectory for the experiment results
   log_wandb: True
@@ -69,6 +69,7 @@ training:
     loss_weights: [1.0]
 
 
-# testing:
+testing:
+  use_adaptive_thresholds: False
 #   per_label_thresholds_path: /home/cerdur/unibrain/glioma_train_thresholds.pt
       

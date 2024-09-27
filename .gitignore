@@ -28,6 +28,9 @@ share/python-wheels/
 MANIFEST
 
 logs/
+outputs/
+.hydra/
+*.log
 *.pt
 *.pth
 ./*.json

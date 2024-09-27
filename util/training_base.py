@@ -66,6 +66,8 @@ class TrainingBase(pl.LightningModule):
         self.num_labels = len(self.disease_book)
         self._get_metrics()
 
+        self.multi_gpu = cfg.general.gpus > 1
+
         if self.cfg.testing.per_label_thresholds_path:
             thresholds = torch.load(self.cfg.testing.per_label_thresholds_path.expanduser().resolve(),map_location="cpu")
         else:
@@ -110,6 +112,7 @@ class TrainingBase(pl.LightningModule):
     def _get_metrics(self):
         self.metrics = torch.nn.ModuleDict({
             "acc": MultilabelAccuracy(num_labels=self.num_labels,average="none"),
+            "acc_mean": MultilabelAccuracy(num_labels=self.num_labels),
             "prec": MultilabelPrecision(num_labels=self.num_labels,average="none"),
             "rec": MultilabelRecall(num_labels=self.num_labels,average="none"),
             "f1": MultilabelF1Score(num_labels=self.num_labels,average="none"),
@@ -259,7 +262,9 @@ class TrainingBase(pl.LightningModule):
         outputs = self.all_gather(outputs)
         outputs = self.gather_outputs(outputs)
         # label = torch.nn.functional.one_hot(outputs["label"].long(),num_classes=self.num_labels)
-        
+        if self.multi_gpu:
+            outputs = {k: v.squeeze() for k,v in outputs.items()}
+
         # calculate per label thresholds for lookup set
         prec, rec, thresh = multilabel_precision_recall_curve(outputs["pred_class:0"],outputs["label:0"].int(),num_labels=self.num_labels,)
         thresholds = []
@@ -299,7 +304,8 @@ class TrainingBase(pl.LightningModule):
         outputs = self.all_gather(outputs)
         outputs = self.gather_outputs(outputs)
         # label = torch.nn.functional.one_hot(outputs["label"].long(),num_classes=self.num_labels)
-        
+        if self.multi_gpu:
+            outputs = {k: v.squeeze(1) for k,v in outputs.items()}
 
         # calculate per label thresholds for lookup set
         prec, rec, thresh = multilabel_precision_recall_curve(outputs["pred_class:0"],outputs["label:0"].int(),num_labels=self.num_labels,)
