@@ -132,6 +132,8 @@ class TrainingBase(pl.LightningModule):
     def on_test_start(self):
 
         self.text_features = get_text_features(self.text_encoder,self.disease_book,self.tokenizer,self.device,max_length=256)
+        self.multi_gpu = False # testing always on single gpu
+
 
         # self.target_class = json.load(open(self.cfg.datasets.disease_order.expanduser().resolve(),'r'))
         # self.all_target_class = self.target_class.copy()
@@ -146,9 +148,6 @@ class TrainingBase(pl.LightningModule):
 
     @staticmethod
     def gather_outputs(outputs: list[dict]):
-        if type(outputs[0]) is list:
-            # outputs: list (#num_dataloaders) of list (#num_baches) of dicts
-            outputs = [{k:v for x in out if x is not None for k,v in x.items()} for out in zip_longest(*outputs)] 
         gathered_outputs = {}
         for key in outputs[0].keys():
             if key == "patient_id":
@@ -230,21 +229,27 @@ class TrainingBase(pl.LightningModule):
 
         return {"loss":loss,f"pred_class:{dataloader_idx}":pred_class,f"label:{dataloader_idx}":label}
     
-    def train_epoch_end(self, outputs):
+    def training_epoch_end(self, outputs):
         outputs = self.all_gather(outputs) 
+        # outputs from devices stacked in extra dimension
+        if self.multi_gpu:
+            outputs = [{k:v.view(-1,v.shape[-1]) for k,v in out.items()} for out in outputs] 
         outputs = self.gather_outputs(outputs)
+        
         label = outputs["label"].int()
         pred = outputs["pred_class"].sigmoid()
 
         loss = outputs["loss"].mean().detach() 
         
         # ignore label if no positive samples, get indices for pos
-        labels_with_pos = (label.sum(dim=0) != 0).nonzero().squeeze().cpu().tolist() 
+        labels_with_pos = (label.sum(dim=0) != 0).nonzero().squeeze(-1).cpu().tolist() 
 
+        
+        self.log("loss/train", loss.cpu().item(), on_epoch=True,sync_dist=True)
         if self.trainer.is_global_zero:
-            self.log("loss/train", loss.cpu().item(), rank_zero_only=True)
             for metric, func in self.metrics.items():
                 values = func(pred,label).cpu().tolist()
+                values = [values] if not isinstance(values,list) else values
                 for i, value in enumerate(values):
                     if metric != "acc" and i not in labels_with_pos:
                         continue
@@ -260,10 +265,12 @@ class TrainingBase(pl.LightningModule):
 
     def validation_epoch_end(self, outputs):
         outputs = self.all_gather(outputs)
-        outputs = self.gather_outputs(outputs)
-        # label = torch.nn.functional.one_hot(outputs["label"].long(),num_classes=self.num_labels)
+        outputs = [{k:v for x in out if x is not None for k,v in x.items()} for out in zip_longest(*outputs)] 
         if self.multi_gpu:
-            outputs = {k: v.squeeze() for k,v in outputs.items()}
+            # outputs: list (#num_dataloaders) of list (#num_baches) of dicts
+            outputs = [{k:v.view(-1,v.shape[-1]) for k,v in out.items()} for out in outputs] 
+        outputs = self.gather_outputs(outputs)
+
 
         # calculate per label thresholds for lookup set
         prec, rec, thresh = multilabel_precision_recall_curve(outputs["pred_class:0"],outputs["label:0"].int(),num_labels=self.num_labels,)
@@ -287,11 +294,12 @@ class TrainingBase(pl.LightningModule):
         labels_with_pos = (label.sum(dim=0) != 0).nonzero().squeeze(-1).cpu().tolist() 
 
         # metric_dict = {name:func(pred,label) for name,func in self.metrics.items()}
-
-        if self.trainer.is_global_zero:
-            self.log("loss/val", loss.cpu().item(), rank_zero_only=True)
+        self.log("loss/val", loss.cpu().item(), on_epoch=True,sync_dist=True)
+        
+        if self.trainer.is_global_zero:    
             for metric, func in self.metrics.items():
                 values = func(pred,label).cpu().tolist()
+                values = [values] if not isinstance(values,list) else values
                 for i, value in enumerate(values):
                     if metric != "acc" and i not in labels_with_pos:
                         continue
@@ -302,10 +310,14 @@ class TrainingBase(pl.LightningModule):
     
     def test_epoch_end( self, outputs):
         outputs = self.all_gather(outputs)
+        outputs = [{k:v for x in out if x is not None for k,v in x.items()} for out in zip_longest(*outputs)] 
+        if self.multi_gpu:
+            # outputs: list (#num_dataloaders) of list (#num_baches) of dicts
+            outputs = [{k:v.view(-1,v.shape[-1]) for k,v in out.items()} for out in outputs] 
         outputs = self.gather_outputs(outputs)
         # label = torch.nn.functional.one_hot(outputs["label"].long(),num_classes=self.num_labels)
         if self.multi_gpu:
-            outputs = {k: v.squeeze(1) for k,v in outputs.items()}
+            outputs = {k: v.squeeze() for k,v in outputs.items()}
 
         # calculate per label thresholds for lookup set
         prec, rec, thresh = multilabel_precision_recall_curve(outputs["pred_class:0"],outputs["label:0"].int(),num_labels=self.num_labels,)
@@ -333,6 +345,7 @@ class TrainingBase(pl.LightningModule):
         if self.trainer.is_global_zero:
             for metric, func in self.metrics.items():
                 values = func(pred,label).cpu().tolist()
+                values = [values] if not isinstance(values,list) else values
                 data = [[label,val] for label,val in zip(self.disease_order,values)]
                 table = wandb.Table(data=data,columns=["disease","value"])
                 self.logger.experiment.log({

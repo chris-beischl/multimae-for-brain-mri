@@ -29,6 +29,7 @@ MANIFEST
 
 logs/
 outputs/
+config/*.yaml
 .hydra/
 *.log
 *.pt
