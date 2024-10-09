@@ -1,14 +1,15 @@
 import json
 import torch
-import numpy as np
-import pytorch_lightning as pl
 import wandb
+import numpy as np
+
 from torchmetrics.functional.classification import multilabel_accuracy, multilabel_average_precision, multilabel_precision_recall_curve, multilabel_f1_score, multilabel_confusion_matrix, multilabel_auroc, multilabel_precision, multilabel_recall
 from torchmetrics.classification import MultilabelAccuracy, MultilabelPrecision, MultilabelRecall, MultilabelF1Score, MultilabelConfusionMatrix
 from monai.data.meta_tensor import MetaTensor
 from itertools import zip_longest
 
-from loss import CombinedLoss, BCEWithLogitsLoss
+from util.trainer_base import BaseTrainer
+
 
 def multihot_encoding(labels,num_labels):
     batch_size = len(labels)
@@ -46,10 +47,9 @@ def gen_entity_labels(entity):
     return torch.from_numpy(np.array(entity_labels))
 
 
-class TrainingBase(pl.LightningModule):
+class UniBrainTrainer(BaseTrainer):
     def __init__(self, cfg, image_encoder, text_encoder, tokenizer, fuseModule, unibrain):
-        super().__init__()
-        self.cfg = cfg
+        super().__init__(cfg)
         self.image_encoder = image_encoder
         self.text_encoder = text_encoder
         self.tokenizer = tokenizer
@@ -78,36 +78,6 @@ class TrainingBase(pl.LightningModule):
     
     # TODO: add these if training is needed
     #  
-    def configure_optimizers(self) -> dict:
-        """Configure the optimizer for your classifier."""
-
-        self.optimizer = [getattr(torch.optim, name)(self.parameters(), **values)
-                           for name,values in self.cfg.training.optimizer.items()][0]  # get the class from the name
-        if self.cfg.training.scheduler is not None:
-            self.scheduler_constructor = [lambda x: getattr(torch.optim.lr_scheduler, name)(x, **values) 
-                                          for name,values in self.cfg.training.scheduler.items()][0]
-            self.scheduler = self.scheduler_constructor(self.optimizer)
-            scheduler_dict = {
-                "scheduler": self.scheduler,
-                **self.cfg.training.monitoring, # for monitor and frequency params
-            }
-            return {"optimizer": self.optimizer, "lr_scheduler": scheduler_dict}
-        else:
-            self.scheduler_constructor = None
-            return self.optimizer
-
-    def _get_loss(self):
-        loss_cfg = self.cfg.training.loss
-        if not hasattr(loss_cfg, "loss_weights"):
-            loss_cfg.loss_weights = None
-        elif isinstance(loss_cfg.loss_weights, int) or isinstance(loss_cfg.loss_weights, float):
-            loss_cfg.loss_weights = list(loss_cfg.loss_weights)
-        self.loss = CombinedLoss(
-            self.cfg, 
-            loss_instances=loss_cfg.loss_instances, 
-            loss_weights=loss_cfg.loss_weights,
-            repeat_inputs=loss_cfg.repeat_inputs
-            )
 
     def _get_metrics(self):
         self.metrics = torch.nn.ModuleDict({

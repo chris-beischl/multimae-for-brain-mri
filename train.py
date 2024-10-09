@@ -6,14 +6,14 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
-from util import init_experiment, wandblogger, create_model, TrainingBase
+from util import init_experiment, wandblogger, MultiMAETrainer
 
 load_config_store()
 
-def train(cfg, train_loader, val_loaders):
-    image_encoder, text_encoder, tokenizer, fuseModule, unibrain = create_model(cfg)
+def train(cfg, train_loader, val_loader):
+    
 
-    base = TrainingBase(cfg, image_encoder, text_encoder, tokenizer, fuseModule, unibrain)
+    base = MultiMAETrainer(cfg)
     trainer_opts = {
         "max_epochs": cfg.training.num_epochs,
         "log_every_n_steps": 1,
@@ -57,16 +57,16 @@ def train(cfg, train_loader, val_loaders):
     )
 
     trainer = Trainer(**trainer_opts)
-    return trainer.fit(base, train_loader, val_loaders)
+    return trainer.fit(base, train_loader, val_loader)
 
 @hydra.main(version_base=None, config_path=str(Path.cwd() / "config"))
 def main(cfg: Config) -> None:
 
     cfg = init_experiment(cfg)
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(cfg)
-    train_loaders, val_loaders, _ = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
+    train_loader, val_loader, _ = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
     
-    train(cfg, train_loaders, val_loaders)
+    train(cfg, train_loader, val_loader)
 
 
 if __name__ == '__main__':

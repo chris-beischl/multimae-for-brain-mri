@@ -44,14 +44,14 @@ class DataConfig:
     train_paths_json: Path = MISSING
     val_paths_json: Path = MISSING
     test_paths_json: Path = MISSING
-    lookup_paths_json: Optional[Path] = None #for threshold computation
-    label_csv: Path = MISSING
-    label_name: str = "disease"
-    disease_order: Path = MISSING
-    disease_book: Path = MISSING
+    # lookup_paths_json: Optional[Path] = None #for threshold computation
+    label_csv: Optional[Path] = None # not necessary for MAE 
+    # label_name: str = "disease"
+    # disease_order: Path = MISSING
+    # disease_book: Path = MISSING
     cache_dir: Optional[Path] = None
     cached_dataset: bool = False
-    sequences_to_use: List[str] = field(default_factory=lambda: ["t1c", "fla", "seg"])
+    sequences_to_use: List[str] = field(default_factory=lambda: ["t1", "t1c","t2", "fla", "seg"])
     
 # @dataclass
 # class SplitConfig:
@@ -67,29 +67,18 @@ class LoaderConfig:
     # stratified_batch: bool = True
 
 
-class MetricNames(Enum):
-    none = 0
-    mcc = 1
-    auroc = 2
-    accuracy = 3
-    f1 = 4
+# class MetricNames(Enum):
+#     none = 0
+#     mcc = 1
+#     auroc = 2
+#     accuracy = 3
+#     f1 = 4
 
 @dataclass
 class ModelConfig:
     checkpoint: Optional[Path] = None
-    resnet_depth: int = 34
-    resnet_kwargs: dict[str, Any] = field(default_factory=dict)
-    text_encoder: Optional[str] = None
-    feature_dim: int = 768 # d_model in original
-    dropout: float = 0.1
-    attribute_set_size: int = 1
-    H: int = 4
-    N: int = 4
-
-    n_input_channels: int = 3
-    num_target_classes: List[int] = field(default_factory=lambda: [1])
-    num_tabular_features: int = 0
-    additional_args: dict[str, Any] = field(default_factory=dict)
+    only_masked_loss: bool = False
+    model_params: dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class LossConfig:
@@ -126,9 +115,7 @@ class TrainParamsConfig:
 @dataclass
 class TestParamsConfig:
     test_epoch: Optional[int] = None
-    use_adaptive_thresholds: bool = False
-    per_label_thresholds_path: Optional[Path] = None
-
+    # per_modality_masking: List[int] = field(default_factory=[0,0,0,0,0])
 
 @dataclass
 class Config:

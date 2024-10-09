@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader
 from torch import tensor, zeros
 # from pytorch_lightning.trainer.supporters import CombinedLoader
 
-def get_patient_dict(path: str, cfg, disease_order, df, label_key):
+def get_patient_dict(path: str, cfg, df):
     patient = Path(path)
     parts = patient.parts
     dataset = parts[-3]
@@ -41,16 +41,16 @@ def get_patient_dict(path: str, cfg, disease_order, df, label_key):
     patient_dict = {"dataset": dataset, "patient_id": patient_id, "images": images}
     if 'seg' in cfg.datasets.sequences_to_use:
         patient_dict["seg"] = list(patient.glob(f"*seg*"))[0]
-    try:
-        # label = str(df.loc[patient_id][label_key])
-        labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
-        patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
-    except KeyError:
-        # try aurora naming convention
-        patient_id = parts[-1] + "_" + parts[-2] 
-        patient_dict["patient_id"] = patient_id
-        labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
-        patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
+    # try:
+    #     # label = str(df.loc[patient_id][label_key])
+    #     labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
+    #     patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
+    # except KeyError:
+    #     # try aurora naming convention
+    #     patient_id = parts[-1] + "_" + parts[-2] 
+    #     patient_dict["patient_id"] = patient_id
+    #     labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
+    #     patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
         
     return patient_dict
 
@@ -84,18 +84,18 @@ def get_datasets(cfg):
     # labels
     df = pd.read_csv(cfg.datasets.label_csv.expanduser().resolve())
     df = df.set_index("Patient")
-    label_key = cfg.datasets.label_name
-    # label_lookup = cfg.datasets.label_lookup[label_key]
-    df = df.dropna(subset=[label_key])
-    disease_order = json.load(open(cfg.datasets.disease_order.expanduser().resolve(),"r"))
-    num_labels = len(disease_order)
+    # label_key = cfg.datasets.label_name
+    # # label_lookup = cfg.datasets.label_lookup[label_key]
+    # df = df.dropna(subset=[label_key])
+    # disease_order = json.load(open(cfg.datasets.disease_order.expanduser().resolve(),"r"))
+    # num_labels = len(disease_order)
 
     # Construct dataset as a list(dict) containing relevant MRI sequences
     train_data = []
     train_labels = []
     for patient in train_patients:
         try: 
-            patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+            patient_dict = get_patient_dict(patient, cfg, df )
         except Exception as e:
             continue
         train_data.append(patient_dict)
@@ -103,7 +103,7 @@ def get_datasets(cfg):
     val_data = []
     for patient in val_patients:
         try: 
-            patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+            patient_dict = get_patient_dict(patient, cfg, df )
         except:
             continue
         val_data.append(patient_dict)
@@ -111,27 +111,27 @@ def get_datasets(cfg):
     test_data = []
     for patient in test_patients:
         try: 
-            patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+            patient_dict = get_patient_dict(patient, cfg, df )
         except:
             continue
         test_data.append(patient_dict)
 
-    if cfg.datasets.lookup_paths_json:
-        lookup_paths = cfg.datasets.lookup_paths_json.expanduser().resolve()
-        with open(lookup_paths, "r") as f:
-            lookup_patients = json.load(f)
-        lookup_data = []
-        for patient in lookup_patients:
-            try: 
-                patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
-            except:
-                continue
-            lookup_data.append(patient_dict)
-    else:
-        lookup_data = train_data
-        cfg.datasets.lookup_paths_json = cfg.datasets.train_paths_json
-    if not cfg.testing.use_adaptive_thresholds:
-        lookup_data = lookup_data[:1] #placeholder 
+    # if cfg.datasets.lookup_paths_json:
+    #     lookup_paths = cfg.datasets.lookup_paths_json.expanduser().resolve()
+    #     with open(lookup_paths, "r") as f:
+    #         lookup_patients = json.load(f)
+    #     lookup_data = []
+    #     for patient in lookup_patients:
+    #         try: 
+    #             patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
+    #         except:
+    #             continue
+    #         lookup_data.append(patient_dict)
+    # else:
+    #     lookup_data = train_data
+    #     cfg.datasets.lookup_paths_json = cfg.datasets.train_paths_json
+    # if not cfg.testing.use_adaptive_thresholds:
+    #     lookup_data = lookup_data[:1] #placeholder 
 
     # Read transforms
     train_transform_list = []
@@ -168,7 +168,7 @@ def get_datasets(cfg):
         [*default_transforms[:-1], *test_transform_list, default_transforms[-1]]
     )
 
-    return (train_data, val_data), (test_data, lookup_data), train_transforms, test_transforms
+    return (train_data, val_data), (test_data, None), train_transforms, test_transforms
 
 def read_splits(train_data, splits):
     train_split = []
@@ -188,7 +188,7 @@ def read_splits(train_data, splits):
 def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_transforms):
     
     train_data, val_data = train_val_split
-    test_data, lookup_data = test_data
+    test_data, _ = test_data
 
     # define datasets
     if cfg.datasets.cache_dir:
@@ -209,9 +209,9 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
         test_dataset = PersistentDataset(
             data=test_data, transform=test_transforms, cache_dir=cache / "test"
         )
-        lookup_dataset = PersistentDataset(
-            data=lookup_data, transform=test_transforms, cache_dir=cache / "train"
-        )
+        # lookup_dataset = PersistentDataset(
+        #     data=lookup_data, transform=test_transforms, cache_dir=cache / "train"
+        # )
     elif cfg.datasets.cached_dataset:
         print(f"Using cached dataset")
         cache_train = float(cfg.general.train)
@@ -220,12 +220,12 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
         # maybe no need to keep test in cache during training
         cache_test = float(not cfg.general.train)
         test_dataset = CacheDataset(data=test_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)
-        lookup_dataset = CacheDataset(data=lookup_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)
+        # lookup_dataset = CacheDataset(data=lookup_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)
     else:
         train_dataset = Dataset(data=train_data, transform=train_transforms)
         val_dataset = Dataset(data=val_data, transform=test_transforms)
         test_dataset = Dataset(data=test_data, transform=test_transforms)
-        lookup_dataset = Dataset(data=lookup_data, transform=test_transforms)
+        # lookup_dataset = Dataset(data=lookup_data, transform=test_transforms)
 
     # define dataloaders
 
@@ -252,13 +252,13 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
         collate_fn=list_data_collate,
         shuffle=cfg.loader.shuffle.test,
     )
-    lookup_loader = DataLoader(
-        lookup_dataset,
-        batch_size=cfg.loader.batch_size.test,
-        num_workers=cfg.loader.num_workers,
-        collate_fn=list_data_collate,
-        shuffle=cfg.loader.shuffle.test,
-    )
+    # lookup_loader = DataLoader(
+    #     lookup_dataset,
+    #     batch_size=cfg.loader.batch_size.test,
+    #     num_workers=cfg.loader.num_workers,
+    #     collate_fn=list_data_collate,
+    #     shuffle=cfg.loader.shuffle.test,
+    # )
 
 
     print("#" * 45 + " DataLoaders created " + "#" * 45)
@@ -269,4 +269,4 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
         sep="\n",
     )
 
-    return train_loader, [lookup_loader,val_loader], [lookup_loader,test_loader]
+    return train_loader, val_loader, test_loader
