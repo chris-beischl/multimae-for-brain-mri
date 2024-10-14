@@ -6,14 +6,13 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
-from util import init_experiment, wandblogger, create_model, TrainingBase
+from util import init_experiment, wandblogger, MultiMAETrainer
 
 load_config_store()
 
 def test(cfg, test_loader):
-    image_encoder, text_encoder, tokenizer, fuseModule, unibrain = create_model(cfg)
-
-    base = TrainingBase(cfg, image_encoder, text_encoder, tokenizer, fuseModule, unibrain)
+    
+    base = MultiMAETrainer(cfg)
     trainer_opts = {
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
         "devices": 1 if cfg.general.gpus else None, # test on one device
@@ -29,14 +28,9 @@ def test(cfg, test_loader):
         else:
             ckpt_name = f"best_model.ckpt"
         load_path = cfg.general.log_pth / "checkpoints" / ckpt_name
-        base = TrainingBase.load_from_checkpoint(
+        base = MultiMAETrainer.load_from_checkpoint(
             load_path,
-            cfg=cfg,
-            image_encoder=image_encoder, 
-            text_encoder=text_encoder, 
-            tokenizer=tokenizer, 
-            fuseModule=fuseModule, 
-            unibrain=unibrain
+            cfg=cfg
         )
     except Exception as e:
         print(f"Error loading checkpoint: {e}")
@@ -50,9 +44,9 @@ def main(cfg: Config) -> None:
 
     cfg = init_experiment(cfg)
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(cfg)
-    _, _, test_loaders = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
+    _, _, test_loader = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
     
-    test(cfg, test_loaders)
+    test(cfg, test_loader)
 
 
 if __name__ == '__main__':

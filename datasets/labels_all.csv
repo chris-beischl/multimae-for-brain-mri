@@ -4526,7 +4526,6 @@ ucsf-pdgm-0034,glioma
 37_USZ,metastasis
 91_USZ,metastasis
 119_USZ,metastasis
-113_USZ,metastasis
 23_USZ,metastasis
 54_USZ,metastasis
 29_USZ,metastasis
@@ -4567,7 +4566,6 @@ ucsf-pdgm-0034,glioma
 101_USZ,metastasis
 90_USZ,metastasis
 112_USZ,metastasis
-73_USZ,metastasis
 79_USZ,metastasis
 97_USZ,metastasis
 41_USZ,metastasis
@@ -4580,7 +4578,6 @@ ucsf-pdgm-0034,glioma
 25_USZ,metastasis
 52_USZ,metastasis
 21_USZ,metastasis
-102_USZ,metastasis
 5_USZ,metastasis
 108_USZ,metastasis
 64_USZ,metastasis
@@ -4598,7 +4595,6 @@ ucsf-pdgm-0034,glioma
 14_USZ,metastasis
 63_USZ,metastasis
 69_USZ,metastasis
-8_USZ,metastasis
 105_USZ,metastasis
 2_USZ,metastasis
 51_USZ,metastasis
@@ -4655,7 +4651,6 @@ ucsf-pdgm-0034,glioma
 136_TUM,metastasis
 104_TUM,metastasis
 75_TUM,metastasis
-91_TUM,metastasis
 179_TUM,metastasis
 197_TUM,metastasis
 29_TUM,metastasis
@@ -4714,13 +4709,11 @@ ucsf-pdgm-0034,glioma
 51_TUM,metastasis
 150_TUM,metastasis
 56_TUM,metastasis
-21_TUM,metastasis
 186_TUM,metastasis
 168_TUM,metastasis
 80_TUM,metastasis
 19_TUM,metastasis
 13_TUM,metastasis
-64_TUM,metastasis
 115_TUM,metastasis
 162_TUM,metastasis
 32_TUM,metastasis
@@ -4814,9 +4807,7 @@ BraTS-MET-00181-000,metastasis
 23_FFM,metastasis
 9_FFM,metastasis
 15_FFM,metastasis
-12_FFM,metastasis
 18_FFM,metastasis
-20_FFM,metastasis
 42_HD,metastasis
 35_HD,metastasis
 48_HD,metastasis
@@ -4861,21 +4852,17 @@ BraTS-MET-00181-000,metastasis
 4_HD,metastasis
 40_HD,metastasis
 37_HD,metastasis
-3_FD,metastasis
 10_FD,metastasis
 7_FD,metastasis
 12_FD,metastasis
 1_FD,metastasis
 11_FD,metastasis
-22_KSA,metastasis
 28_KSA,metastasis
 31_KSA,metastasis
 7_KSA,metastasis
 41_KSA,metastasis
 25_KSA,metastasis
 19_KSA,metastasis
-38_KSA,metastasis
-9_KSA,metastasis
 3_KSA,metastasis
 4_KSA,metastasis
 26_KSA,metastasis
@@ -4889,7 +4876,6 @@ BraTS-MET-00181-000,metastasis
 11_KSA,metastasis
 15_KSA,metastasis
 27_KSA,metastasis
-34_KSA,metastasis
 33_KSA,metastasis
 18_KSA,metastasis
 20_FR,metastasis
@@ -4901,7 +4887,6 @@ BraTS-MET-00181-000,metastasis
 14_FR,metastasis
 26_FR,metastasis
 8_FR,metastasis
-2_FR,metastasis
 5_FR,metastasis
 21_FR,metastasis
 19_FR,metastasis

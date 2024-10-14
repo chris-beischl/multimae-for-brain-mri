@@ -82,14 +82,14 @@ class ModelConfig:
 
 @dataclass
 class LossConfig:
-    loss_instances: dict[str, Any] = MISSING
+    loss_instances: List[dict[str, Any]] = MISSING
     loss_weights: Optional[List[float]] = None
     repeat_inputs: bool = False
 
 @dataclass
 class MonitorConfig:
     monitor: str = "loss/val"
-    frequency: int = 1
+    frequency: int = 2 # also validation frequency
 
 @dataclass
 class TrainParamsConfig:
@@ -105,12 +105,10 @@ class TrainParamsConfig:
     scheduler: Optional[dict[str, Any]] = None
     monitoring: MonitorConfig = field(default_factory=MonitorConfig)
     early_stopping: Optional[dict[str, Any]] = None
-    train_stages: Optional[dict[str, Any]] = None
+    log_images_every_nth_val: int = 1
     additional_args: dict[str, Any] = field(default_factory=dict)
     # placeholder attributes to be set later
-    len_train_loader: Optional[int] = None
-    len_val_loader: Optional[int] = None
-    fold: Optional[int] = None
+    
     
 @dataclass
 class TestParamsConfig:

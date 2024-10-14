@@ -1,9 +1,13 @@
 import torch
-from random import randint
+import matplotlib.pyplot as plt
 
+from random import randint
+from einops import rearrange
+from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
+from torchmetrics import MeanSquaredError, Dice
 
 from util.trainer_base import BaseTrainer
-from models.multimae3d import create_multimae
+from models.multimae3d import create_multimae, unshuffle_patches, unpatchify
 
 
 class AutoEncoderTrainer(BaseTrainer):
@@ -62,9 +66,9 @@ class AutoEncoderTrainer(BaseTrainer):
             rand_modality = randint(0,outputs["recon"].shape[1] - 1)
             vis_img = outputs["image"][rand_idx,rand_modality,...,outputs["image"].shape[-1]//2].cpu().numpy()
             vis_recon = outputs["recon"][rand_idx,rand_modality,...,outputs["recon"].shape[-1]//2].cpu().numpy()
-            fig = visualize_images(vis_img, vis_recon)
-            # self.log("reconstructions", fig)
-            self.logger.log_image(key="reconstructions", images=[fig])
+            # fig = visualize_images(vis_img, vis_recon)
+            # # self.log("reconstructions", fig)
+            # self.logger.log_image(key="reconstructions", images=[fig])
 
     def test_epoch_end(self, outputs: list[dict]):
     
@@ -85,8 +89,8 @@ class MultiMAETrainer(BaseTrainer):
     def __init__(self, cfg):
         super().__init__(cfg)
         self._get_loss()
-        self._get_metrics()
         self._get_model()
+        self._get_metrics()
         self.save_hyperparameters(cfg,ignore="model")
 
 
@@ -98,7 +102,155 @@ class MultiMAETrainer(BaseTrainer):
         self.only_masked_loss = self.cfg.model.only_masked_loss
 
     def _get_metrics(self):
-        pass
+        
+        self.metrics = torch.nn.ModuleDict({
+            mod: torch.nn.ModuleDict({
+                "mse": MeanSquaredError(),
+                "ssim": StructuralSimilarityIndexMeasure(),
+                "psnr": PeakSignalNoiseRatio(),
+            }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
+        })
+        if "seg" in self.cfg.datasets.sequences_to_use:
+            self.metrics["seg"] = torch.nn.ModuleDict({
+                "dsc": Dice(
+                num_classes=self.model.output_adapters.seg.out_channels,
+                ignore_index=0
+                )
+            })
+    
+    def _training_loss(self, outputs: dict, batch: dict) -> tuple:
+        (selected_patches,
+        masked_patches,
+        perm_indices,
+        tokens,
+        encoder_tokens,
+        pred_distances,
+        distances,
+        task_ranges,
+        reconstructed_patches) = outputs
+
+        preds_targets = []
+        preds_seg = None
+        targets_seg = None
+
+        for task,selected in selected_patches.items():
+            if self.only_masked_loss:
+                num_selected = selected.shape[1]
+                reconstructed = reconstructed_patches[task][:,num_selected:,...]
+                target = masked_patches[task]
+            else:
+                reconstructed = reconstructed_patches[task]
+                target = torch.cat([selected,masked_patches[task]],dim=1)
+
+            if task == "seg": # actually we can do these operations for all modalities, but let's save time?
+                # dice needs 4D input
+                if reconstructed.shape[1] == self.model.num_patches:
+                    # if all patches are reconstructed, transform to image space
+                    reconstructed = unshuffle_patches(reconstructed,perm_indices[task])
+                    reconstructed = unpatchify(reconstructed,self.model.img_size,self.model.patch_size)
+                    target = batch[task]
+                else:
+                    # computing patch-wise dice is suboptimal though
+                    reconstructed = rearrange(reconstructed,"b l c h w d -> (b l) c h w d")
+                    target = rearrange(target,"b l c h w d -> (b l) c h w d")
+        
+            preds_targets.append((reconstructed,target))
+        
+        # preds_img = torch.cat([v for v in preds_img],dim=0)
+        # targets_img = torch.cat([v for v in targets_img],dim=0)        
+        # preds_seg = preds.get("seg",None)
+        # targets_seg = targets.get("seg",None)
+
+        total_loss, _ = self.loss(preds_targets)
+
+        return total_loss
+        
+
 
     def training_step(self, batch: dict, batch_idx: int) -> dict:
-        pass
+        outputs = self.model(batch, return_as_image=False) # patch space okay for training
+        total_loss = self._training_loss(outputs, batch)
+
+        self.log("loss/train", total_loss, on_step=True, on_epoch=False, sync_dist=True)
+
+        return total_loss
+    
+    def on_validation_epoch_start(self) -> None:
+        
+        self.random_batch_idx = randint(0,len(self.trainer.val_dataloaders[0]) - 1)
+        self.random_idx = randint(0,self.trainer.val_dataloaders[0].batch_size - 1)
+
+    def on_test_epoch_start(self) -> None:
+        return self.on_validation_epoch_start()
+
+    def validation_step(self, batch: dict, batch_idx: int) -> dict:
+        outputs = self.model(batch, return_as_image=True) # val metrics are calculated in image space
+        reconstructed = outputs[-1]
+
+        pairs = []
+        for task, pred in reconstructed.items():
+            pair = (pred, batch[task]) if task != "seg" else (pred, batch[task].int())
+            pairs.append(pair)
+            for name, metric in self.metrics[task].items():
+                self.log(f"val/{name}/{task}", metric(*pair), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])    
+    
+        total_loss, _ = self.loss(pairs) 
+        self.log("loss/val", total_loss, on_epoch=True, sync_dist=True,)
+
+        
+        if batch_idx == self.random_batch_idx:
+                # outputs[0] is image with selected patches & zeros for masked 
+                return outputs[0],reconstructed
+
+    def validation_epoch_end(self, outputs) -> None:
+        if self.trainer.is_global_zero:
+            if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_images_every_nth_val) == 0:
+                inputs, outputs = outputs[0]
+                fig = MultiMAETrainer.visualize_reconstructions(inputs,outputs,self.random_idx,self.model.img_size,self.model.patch_size)
+                self.logger.log_image(key="reconstructions", images=[fig])
+
+
+    def test_step(self, batch: dict, batch_idx: int) -> dict:
+        outputs = self.model(batch, return_as_image=True) # calculate val metrics in image space
+        reconstructed = outputs[-1]
+
+        for task, pred in reconstructed.items():
+            pair = (pred, batch[task]) if task != "seg" else (pred, batch[task].int())
+            values = []
+            for name, metric in self.metrics[task].items():
+                value = metric(*pair)
+                self.log(f"test/{name}/{task}", value, on_epoch=True, sync_dist=True,batch_size=pred.shape[0])
+                values.append(value)
+            if task != "seg":
+                self.log(f"test/{name}/avg", torch.tensor(values).mean(), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])
+
+        if batch_idx == self.random_batch_idx:
+            # outputs[0] is image with selected patches & zeros for masked 
+            # testing always on one gpu so we can visualize here
+            fig = MultiMAETrainer.visualize_reconstructions(outputs[0],reconstructed, self.random_idx, self.model.img_size, self.model.patch_size)
+            self.logger.log_image(key="reconstructions", images=[fig])
+
+
+    @staticmethod
+    def visualize_reconstructions(inputs:dict, outputs: dict, idx: int, img_size: tuple, patch_size) -> plt.Figure:        
+        num_modalities = len(outputs)
+
+        fig, axs = plt.subplots(num_modalities, 2, figsize=(15, num_modalities * 5))
+
+        for i,mod in enumerate(outputs):
+            ax = axs[i]
+            if mod == "seg":
+                outputs[mod] = outputs[mod].argmax(dim=1,keepdim=True)  
+            input_img = inputs[mod][idx,0,...,inputs[mod].shape[-1]//2].cpu().numpy()
+            recon_img = outputs[mod][idx,0,...,outputs[mod].shape[-1]//2].detach().cpu().numpy()
+            ax[0].imshow(input_img)
+            ax[0].set_title(mod)
+            ax[1].imshow(recon_img)
+            ax[1].set_title("reconstructed_" + mod)
+            for x in ax:
+                x.set_yticklabels([])
+                x.set_yticks([])
+                x.set_xticklabels([])
+                x.set_xticks([])
+
+        return fig

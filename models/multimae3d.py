@@ -76,7 +76,7 @@ def shuffle_patches(
     permutations: Dict[str, torch.Tensor] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     batch_size = patches.shape[0]
-    patch_size = to_3tuple(patch_size)
+    # patch_size = to_3tuple(patch_size)
     num_patches = patches.shape[1]
     if permutations is not None:
         perm_idx = permutations
@@ -88,10 +88,10 @@ def shuffle_patches(
 
 
 def unshuffle_patches(
-    patches: torch.Tensor, perm_idx, patch_size: Union[Tuple[int], int]
+    patches: torch.Tensor, perm_idx, patch_size: Union[Tuple[int], int]=None
 ) -> torch.Tensor:
     batch_size = patches.shape[0]
-    patch_size = to_3tuple(patch_size)
+    # patch_size = to_3tuple(patch_size)
     unshuffled_idx = torch.argsort(perm_idx, dim=1)
     patches = patches[torch.arange(batch_size)[:, None], unshuffled_idx, ...]
     return patches
@@ -382,12 +382,13 @@ class SpacialOutputAdapter(nn.Module):
         qkv_bias: bool = True,  # as MultiMAE
         drop_path_rate: float = 0.0,  # as MultiMAE
         attn_drop_rate: float = 0.0,  # as MultiMAE
-        reconst_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
         use_x_attn_block: bool = False,
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
+        reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
+        reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
         *args,
         **kwargs,
     ):
@@ -407,7 +408,8 @@ class SpacialOutputAdapter(nn.Module):
         # self.drop_path_rate = drop_path_rate  # can be removed here
         # self.attn_drop_rate = attn_drop_rate  # can be removed here
         # self.norm_layer = norm_layer  # can be removed here
-        self.reconst_rate = reconst_rate
+        self.reconstruct_rate = reconstruct_rate
+        self.reconstruct_all_testing = reconstruct_all_testing
         self.use_x_attn_block = use_x_attn_block
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
@@ -540,7 +542,12 @@ class SpacialOutputAdapter(nn.Module):
             # if task is not in the encoder tokens, all query tokens will be masked
             num_selected_tokens = 0
         num_masked_tokens = self.num_patches - num_selected_tokens # put select ratio here
-        num_masked_tokens = int(num_masked_tokens * self.reconst_rate)
+        if not self.training and self.reconstruct_all_testing:
+            reconstruct_rate = 1.0
+        else:
+            reconstruct_rate = self.reconstruct_rate
+        
+        num_masked_tokens = int(num_masked_tokens * reconstruct_rate)
 
         batch_size = encoder_tokens.shape[0]
 
@@ -559,6 +566,7 @@ class SpacialOutputAdapter(nn.Module):
             torch.arange(batch_size)[:, None], perm_idx, ...
         ]
 
+        batch_pos_embed = batch_pos_embed[:, :num_selected_tokens+num_masked_tokens, ...]
         # the query only uses context tokens specific for this task
         # if task is not in the encoder tokens, all query tokens will be masked
         if task_range is not None:
@@ -606,6 +614,9 @@ class SpacialOutputAdapter(nn.Module):
         if self.num_learnable_tokens > 0:
             x = x[:, self.num_learnable_tokens :, ...]
 
+        if self.out_channels > 1:
+            x = x.softmax(dim=2)
+
         return x
 
 
@@ -632,6 +643,7 @@ class MultiMAE3D(torch.nn.Module):
         attn_drop_rate: float = 0.0,
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),  # as MultiMAE
         num_drloc_pairs: int = 0,
+        # return_as_image: bool = False,
         *args,
         **kwargs,
     ) -> None:
@@ -660,6 +672,7 @@ class MultiMAE3D(torch.nn.Module):
         self.pos_embed_type = pos_embed_type
         self.qkv_bias = qkv_bias
         self.num_drloc_pairs = num_drloc_pairs
+        # self.return_as_image = return_as_image
 
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
@@ -770,6 +783,7 @@ class MultiMAE3D(torch.nn.Module):
         x,
         mask_ratio: float = None,
         permutations: Dict[str, torch.Tensor] = None,
+        return_as_image: bool = False,
     ):
         # 1. Patchify input for each task
         # 2. Mask patches for each task (store perm and mask for each task)
@@ -839,14 +853,14 @@ class MultiMAE3D(torch.nn.Module):
             batch_pos_embed = batch_pos_embed[
                 torch.arange(batch_size)[:, None], perm_idx, ...
             ]
-            selected_batch_pos_embed = batch_pos_embed[:, :num_selected_patches]
+            selected_pos_embed[task] = batch_pos_embed[:, :num_selected_patches]
             masked_batch_pos_embed = batch_pos_embed[:, num_selected_patches:]
-            selected_pos_embed[task] = selected_batch_pos_embed
+            # selected_pos_embed[task] = selected_batch_pos_embed
             # masked_pos_emb[task] = masked_batch_pos_emb
             # print(f"selected_batch_pos_emb: {selected_batch_pos_emb.shape}")
             # print(f"masked_batch_pos_emb: {masked_batch_pos_emb.shape}")
 
-            tokens[task] = tokens[task] + selected_batch_pos_embed
+            tokens[task] = tokens[task] + selected_pos_embed[task]
 
         # =====================================================================
         # Concatenate tokens for each task
@@ -881,18 +895,31 @@ class MultiMAE3D(torch.nn.Module):
         # =====================================================================
         # Pass through output adapters
 
-        if self.num_global_tokens > 0:
-            encoder_global_tokens = encoder_tokens[:, : self.num_global_tokens]
+        # if self.num_global_tokens > 0:
+        #     encoder_global_tokens = encoder_tokens[:, : self.num_global_tokens]
 
         # Output adapters
         for task, output_adapter in self.output_adapters.items():
-            num_masked_tokens = masked_patches[task].shape[1]
+            # num_masked_tokens = masked_patches[task].shape[1]
             output_patches = output_adapter(
                 encoder_tokens, task_ranges[task], perm_indices[task]
             )
             # recon_patches = output_patches[:, :num_masked_tokens]
             # reconstructed_patches[task] = recon_patches
+            num_selected_patches = selected_patches[task].shape[1]
+            num_masked_patches = output_patches.shape[1] - num_selected_patches
+            masked_patches[task] = masked_patches[task][:, :num_masked_patches] # remove the patches ignored by the decoder
+            
+            if return_as_image: # only for testing, needs full size
+                output_patches = unshuffle_patches(output_patches, perm_indices[task])
+                output_patches = unpatchify(output_patches, self.img_size, self.patch_size)
+                patches = torch.cat([selected_patches[task], torch.zeros_like(masked_patches[task])], dim=1)
+                patches = unshuffle_patches(patches, perm_indices[task])
+                patches = unpatchify(patches, self.img_size, self.patch_size)
+                selected_patches[task] = patches # overwrite selected patches with full size image of selected and masked (zeros)
+
             reconstructed_patches[task] = output_patches
+
 
         return (
             selected_patches,
@@ -921,15 +948,18 @@ def create_multimae(
     num_heads: int = 12,
     input_has_learnable_embed: bool = False,
     decoder_depth: int = 2,
-    decoder_num_heads: int = 8,
+    decoder_num_heads: int = 4,
     decoder_embed_dim: int = 256,
     decoder_num_learnable_tokens: bool = 0,
     decoder_has_learnable_embed: bool = False,
-    reconstruction_rate: float = 0.6,
+    decoder_reconstruct_rate: float = 0.6,
+    decoder_reconstruct_all_testing: bool = True,
     use_x_attn_block: bool = True,
     num_drloc_pairs: int = 0,
+    num_seg_classes: int = 3,
+    return_as_image: bool = False,
 ):
-    modalities = cfg.dataset.sequences_to_use # ["t1", "t1c", "t2", "fla"]
+    modalities = cfg.datasets.sequences_to_use # ["t1", "t1c", "t2", "fla"]
 
     # prepare input adpaters
     input_adapters = OrderedDict(
@@ -954,7 +984,7 @@ def create_multimae(
             (
                 modality,
                 SpacialOutputAdapter(
-                    1,
+                    1 if modality != "seg" else num_seg_classes,
                     img_size,
                     patch_size,
                     embed_dim=decoder_embed_dim,
@@ -964,7 +994,8 @@ def create_multimae(
                     has_learnable_embed=decoder_has_learnable_embed,
                     use_x_attn_block=use_x_attn_block,
                     pos_embed_type=pos_embed_type,
-                    reconst_rate=reconstruction_rate,
+                    reconstruct_rate=decoder_reconstruct_rate,
+                    reconstruct_all_testing=decoder_reconstruct_all_testing,
                 ),
             )
             for modality in modalities
@@ -986,4 +1017,5 @@ def create_multimae(
         num_global_tokens=num_global_tokens,
         pos_embed_type=pos_embed_type,
         num_drloc_pairs=num_drloc_pairs,
+        # return_as_image=return_as_image
     )

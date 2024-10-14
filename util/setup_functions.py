@@ -6,9 +6,9 @@ from random import seed as rseed
 from torch import manual_seed, load
 from monai.utils.misc import set_determinism
 
-from transformers import AutoModel, BertTokenizer
+# from transformers import AutoModel, BertTokenizer
 from pytorch_lightning.loggers import WandbLogger
-from models import UniBrain, beforeFuse, ModelRes
+# from models import UniBrain, beforeFuse, ModelRes
 
 import wandb.util
 
@@ -18,37 +18,37 @@ import wandb.util
 #     target_tokenizer = tokenizer(list(target_text), padding='max_length', truncation=True, max_length=128,return_tensors="pt")
 #     return target_tokenizer
 
-def _get_bert_basemodel(bert_model_name):
-    try:
-        model = AutoModel.from_pretrained(bert_model_name)
-        print("text feature extractor:", bert_model_name)
-    except:
-        raise ("Invalid model name. Check the config file and pass a BERT model from transformers library")
+# def _get_bert_basemodel(bert_model_name):
+#     try:
+#         model = AutoModel.from_pretrained(bert_model_name)
+#         print("text feature extractor:", bert_model_name)
+#     except:
+#         raise ("Invalid model name. Check the config file and pass a BERT model from transformers library")
 
-    for param in model.parameters():
-        param.requires_grad = False
+#     for param in model.parameters():
+#         param.requires_grad = False
 
-    return model
+#     return model
 
-def create_model(cfg):
+# def create_model(cfg):
 
-    model_config = cfg.model
-    no_cuda = cfg.general.gpus == 0
-    image_encoder = ModelRes(model_config, no_cuda)
-    text_encoder = _get_bert_basemodel(model_config.text_encoder)
-    tokenizer = BertTokenizer.from_pretrained(model_config.text_encoder)
-    fuseModule = beforeFuse(model_config, number=len(cfg.datasets.sequences_to_use))
-    disease_order = cfg.datasets.disease_order.expanduser().resolve()
-    unibrain = UniBrain(model_config, disease_order)
+#     model_config = cfg.model
+#     no_cuda = cfg.general.gpus == 0
+#     image_encoder = ModelRes(model_config, no_cuda)
+#     text_encoder = _get_bert_basemodel(model_config.text_encoder)
+#     tokenizer = BertTokenizer.from_pretrained(model_config.text_encoder)
+#     fuseModule = beforeFuse(model_config, number=len(cfg.datasets.sequences_to_use))
+#     disease_order = cfg.datasets.disease_order.expanduser().resolve()
+#     unibrain = UniBrain(model_config, disease_order)
 
-    if model_config.checkpoint:
-        checkpoint = load(cfg.model.checkpoint, map_location="cpu",weights_only=False)
-        image_encoder.load_state_dict(checkpoint["image_encoder"])
-        fuseModule.load_state_dict(checkpoint["fuseModule"])
-        unibrain.load_state_dict(checkpoint["model"])
+#     if model_config.checkpoint:
+#         checkpoint = load(cfg.model.checkpoint, map_location="cpu",weights_only=False)
+#         image_encoder.load_state_dict(checkpoint["image_encoder"])
+#         fuseModule.load_state_dict(checkpoint["fuseModule"])
+#         unibrain.load_state_dict(checkpoint["model"])
 
 
-    return image_encoder, text_encoder, tokenizer, fuseModule, unibrain
+#     return image_encoder, text_encoder, tokenizer, fuseModule, unibrain
 
 def init_experiment(cfg):
     print("#" * 40 + " Experiment: {} ".format(cfg.name) + "#" * 40)
@@ -95,7 +95,7 @@ def _recursive_confdict2dict(cfg_dict):
 
 def wandblogger(cfg, log_path):
     return WandbLogger(
-        project="unibrain",
+        project="multimae3d",
         save_dir=log_path,
         name=cfg.name,
         # version="",

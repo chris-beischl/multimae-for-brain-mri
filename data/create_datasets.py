@@ -12,7 +12,8 @@ from torch.utils.data import DataLoader
 from torch import tensor, zeros
 # from pytorch_lightning.trainer.supporters import CombinedLoader
 
-def get_patient_dict(path: str, cfg, df):
+def get_patient_dict(path: str, cfg, df, label_key="disease"):
+    disease_book = ["glioma", "meningioma", "metastasis"]
     patient = Path(path)
     parts = patient.parts
     dataset = parts[-3]
@@ -41,16 +42,19 @@ def get_patient_dict(path: str, cfg, df):
     patient_dict = {"dataset": dataset, "patient_id": patient_id, "images": images}
     if 'seg' in cfg.datasets.sequences_to_use:
         patient_dict["seg"] = list(patient.glob(f"*seg*"))[0]
-    # try:
-    #     # label = str(df.loc[patient_id][label_key])
-    #     labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
-    #     patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
-    # except KeyError:
-    #     # try aurora naming convention
-    #     patient_id = parts[-1] + "_" + parts[-2] 
-    #     patient_dict["patient_id"] = patient_id
-    #     labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
-    #     patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
+    
+    # some patients need to be skipped according to df
+    try:
+        label = df.loc[patient_id][label_key]
+        # labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
+        # patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
+    except KeyError:
+        # try aurora naming convention
+        patient_id = parts[-1] + "_" + parts[-2] 
+        patient_dict["patient_id"] = patient_id
+        label = df.loc[patient_id][label_key]
+        # labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
+        # patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
         
     return patient_dict
 
@@ -144,13 +148,14 @@ def get_datasets(cfg):
 
     # Define transforms
     keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
+    modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
     default_transforms = [
-        transforms.LoadImageD(keys=keys,image_only=False,ensure_channel_first=True),
+        transforms.LoadImaged(keys=keys,image_only=False,ensure_channel_first=True),
         transforms.Orientationd(keys=keys, axcodes="RAS"),
         transforms.ScaleIntensityRangePercentilesd(
-            keys=keys,
-            lower=0.5,
-            upper=99.5,
+            keys="images",
+            lower=0.1,
+            upper=99.9,
             b_min=0,
             b_max=1,
             clip=True,
@@ -159,6 +164,11 @@ def get_datasets(cfg):
         ),
         transforms.EnsureTyped(keys=keys,dtype=np.float32),
         transforms.ToTensord(keys=keys),
+        transforms.Compose([
+            transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
+            transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
+            transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
+        ])
     ]
 
     train_transforms = transforms.Compose(

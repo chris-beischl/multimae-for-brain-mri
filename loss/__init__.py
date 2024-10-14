@@ -1,5 +1,5 @@
 from torch.nn import BCELoss, CrossEntropyLoss, MSELoss, L1Loss, HuberLoss
-# from monai.losses import *
+from monai.losses import DiceCELoss, DiceLoss
 from loss.bcewithlogits import BCEWithLogitsLoss
 from loss.combinedloss import CombinedLoss
 # from loss.soft_mcc_torch import SoftMCCLoss, SoftMCCWithLogitsLoss
