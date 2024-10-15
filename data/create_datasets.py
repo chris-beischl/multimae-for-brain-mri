@@ -13,7 +13,7 @@ from torch import tensor, zeros
 # from pytorch_lightning.trainer.supporters import CombinedLoader
 
 def get_patient_dict(path: str, cfg, df, label_key="disease"):
-    disease_book = ["glioma", "meningioma", "metastasis"]
+    # disease_book = ["glioma", "meningioma", "metastasis"]
     patient = Path(path)
     parts = patient.parts
     dataset = parts[-3]
