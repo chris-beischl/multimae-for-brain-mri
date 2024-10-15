@@ -203,11 +203,13 @@ class MultiMAETrainer(BaseTrainer):
                 return outputs[0],reconstructed
 
     def validation_epoch_end(self, outputs) -> None:
+        # log here on one gpu only
         if self.trainer.is_global_zero:
             if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_images_every_nth_val) == 0:
                 inputs, outputs = outputs[0]
                 fig = MultiMAETrainer.visualize_reconstructions(inputs,outputs,self.random_idx,self.model.img_size,self.model.patch_size)
-                self.logger.log_image(key="reconstructions", images=[fig])
+                if self.logger:
+                    self.logger.log_image(key="reconstructions", images=[fig])
 
 
     def test_step(self, batch: dict, batch_idx: int) -> dict:
@@ -228,7 +230,8 @@ class MultiMAETrainer(BaseTrainer):
             # outputs[0] is image with selected patches & zeros for masked 
             # testing always on one gpu so we can visualize here
             fig = MultiMAETrainer.visualize_reconstructions(outputs[0],reconstructed, self.random_idx, self.model.img_size, self.model.patch_size)
-            self.logger.log_image(key="reconstructions", images=[fig])
+            if self.logger:
+                self.logger.log_image(key="reconstructions", images=[fig])
 
 
     @staticmethod

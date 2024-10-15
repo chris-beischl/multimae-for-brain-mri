@@ -41,7 +41,11 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
     # ]
     patient_dict = {"dataset": dataset, "patient_id": patient_id, "images": images}
     if 'seg' in cfg.datasets.sequences_to_use:
-        patient_dict["seg"] = list(patient.glob(f"*seg*"))[0]
+        seg = list(patient.glob(f"*seg*"))[0]
+        if "aurora" in path.lower():
+            patient_dict["seg_aurora"] = str(seg)
+        else:
+            patient_dict["seg"] = str(seg)
     
     # some patients need to be skipped according to df
     try:
@@ -76,15 +80,7 @@ def get_datasets(cfg):
     with open(test_paths, "r") as f:
         test_patients = json.load(f)
     
-    # train_patients = []
-    # for pth in cfg.datasets.train_paths:
-    #     pth = pth.expanduser().resolve()
-    #     patients += [patient for patient in sorted(pth.glob("*/*")) if patient.is_dir()]
-    # test_patients = []
-    # for pth in cfg.datasets.test_paths:
-    #     pth = pth.expanduser().resolve()                       
-    #     patients += [patient for patient in sorted(pth.glob("*/*")) if patient.is_dir()]
-    
+    #
     # labels
     df = pd.read_csv(cfg.datasets.label_csv.expanduser().resolve())
     df = df.set_index("Patient")
@@ -120,22 +116,6 @@ def get_datasets(cfg):
             continue
         test_data.append(patient_dict)
 
-    # if cfg.datasets.lookup_paths_json:
-    #     lookup_paths = cfg.datasets.lookup_paths_json.expanduser().resolve()
-    #     with open(lookup_paths, "r") as f:
-    #         lookup_patients = json.load(f)
-    #     lookup_data = []
-    #     for patient in lookup_patients:
-    #         try: 
-    #             patient_dict = get_patient_dict(patient, cfg,disease_order, df, label_key)
-    #         except:
-    #             continue
-    #         lookup_data.append(patient_dict)
-    # else:
-    #     lookup_data = train_data
-    #     cfg.datasets.lookup_paths_json = cfg.datasets.train_paths_json
-    # if not cfg.testing.use_adaptive_thresholds:
-    #     lookup_data = lookup_data[:1] #placeholder 
 
     # Read transforms
     train_transform_list = []
@@ -150,7 +130,13 @@ def get_datasets(cfg):
     keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
     modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
     default_transforms = [
-        transforms.LoadImaged(keys=keys,image_only=False,ensure_channel_first=True),
+        transforms.LoadImaged(keys=["images","seg","seg_aurora"],image_only=False,ensure_channel_first=True,allow_missing_keys=True),
+        # do label mapping and unite under "seg" key
+        transforms.Compose([
+            transforms.MapLabelValued(keys="seg",orig_labels=[0,1,2,4],target_labels=[0,1,2,3],allow_missing_keys=True),
+            transforms.MapLabelValued(keys="seg_aurora",orig_labels=[0,1,2],target_labels=[0,2,3],allow_missing_keys=True),
+            transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
+        ]),
         transforms.Orientationd(keys=keys, axcodes="RAS"),
         transforms.ScaleIntensityRangePercentilesd(
             keys="images",
