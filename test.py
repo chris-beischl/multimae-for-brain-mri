@@ -22,19 +22,17 @@ def test(cfg, test_loader):
         logger = wandblogger(cfg, cfg.general.log_pth)
         trainer_opts["logger"] = logger
 
-    try:
-        if str(cfg.testing.test_epoch).isdigit():
-            ckpt_name = f"epoch={cfg.testing.test_epoch}.ckpt"
-        else:
-            ckpt_name = f"best_model.ckpt"
-        load_path = cfg.general.log_pth / "checkpoints" / ckpt_name
-        base = MultiMAETrainer.load_from_checkpoint(
-            load_path,
-            cfg=cfg
-        )
-    except Exception as e:
-        print(f"Error loading checkpoint: {e}")
-        load_path = None
+    
+    if str(cfg.testing.test_epoch).isdigit():
+        ckpt_name = f"epoch={cfg.testing.test_epoch}.ckpt"
+    else:
+        ckpt_name = f"best_model.ckpt"
+    load_path = cfg.general.log_pth / "checkpoints" / ckpt_name
+    base = MultiMAETrainer.load_from_checkpoint(
+        load_path,
+        cfg=cfg
+    )
+    
 
     trainer = Trainer(**trainer_opts)
     return trainer.test(base, test_loader,ckpt_path=load_path)

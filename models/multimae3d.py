@@ -947,7 +947,7 @@ def create_multimae(
     depth: int = 12,
     num_heads: int = 12,
     input_has_learnable_embed: bool = False,
-    decoder_depth: int = 2,
+    decoder_depth: int = 3,
     decoder_num_heads: int = 4,
     decoder_embed_dim: int = 256,
     decoder_num_learnable_tokens: bool = 0,

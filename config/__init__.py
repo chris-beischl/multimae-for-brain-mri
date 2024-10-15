@@ -76,7 +76,7 @@ class LoaderConfig:
 
 @dataclass
 class ModelConfig:
-    checkpoint: Optional[Path] = None
+    pretrain_path: Optional[Path] = None
     only_masked_loss: bool = False
     model_params: dict[str, Any] = field(default_factory=dict)
 
@@ -96,8 +96,6 @@ class TrainParamsConfig:
     num_epochs: int = MISSING
     grad_acc_steps: int = 1
     continue_epoch: Optional[Union[int,str]] = None
-    continue_fold: int = 0
-    continue_ckpt: Optional[Path] = None
     ckpt_frequency: int = 50
     overfit: Optional[int] = None
     loss: LossConfig = field(default_factory=LossConfig)

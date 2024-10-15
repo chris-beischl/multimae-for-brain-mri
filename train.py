@@ -34,6 +34,18 @@ def train(cfg, train_loader, val_loader):
     if cfg.training.early_stopping is not None:
         trainer_opts["callbacks"].append(EarlyStopping(**cfg.training.early_stopping))
 
+    # Load pretrained model, but needs to be saved through lightning
+    if cfg.model.pretrain_path:
+        # if str(cfg.training.continue_epoch).isdigit():
+        #     ckpt_name = f"epoch={cfg.testing.test_epoch}.ckpt"
+        # else:
+        #     ckpt_name = f"best_model.ckpt"
+        # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
+        base = MultiMAETrainer.load_from_checkpoint(
+            cfg.model.pretrain_path,
+            cfg=cfg
+        )
+
     log_path = cfg.general.log_pth
     trainer_opts["callbacks"].extend(
         [
