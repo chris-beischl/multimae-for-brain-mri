@@ -1,0 +1,110 @@
+defaults:
+  - base_config
+  - _self_
+
+name: example_experiment
+
+general:
+  train: True  
+  test: True  # True
+  gpus: 1 # 1 for GPU, 0 for CPU
+  seed: 0
+  log_pth: ./logs #directory to create a subdirectory for the experiment results
+  log_wandb: True
+  run_id: null
+
+datasets:
+  train_paths_json: ./datasets/paths_aurora_val.json 
+  val_paths_json: ./datasets/paths_aurora_val.json 
+  test_paths_json: ./datasets/paths_aurora_val.json  #./datasets/brats_paths_train.json 
+  sequences_to_use: [t1, t1c, t2, fla, seg]
+  # disease_book: ./datasets/disease_book.json
+  # disease_order: ./datasets/disease_order.json
+  label_csv: ./datasets/labels_all.csv
+  # label_name: disease
+
+transforms:
+  train:
+    CropForegroundd: 
+      keys: [images, seg]
+      source_key: images 
+    ResizeWithPadOrCropd: 
+      keys: [images, seg]
+      spatial_size: [160,176,144]
+  test: 
+    CropForegroundd: 
+      keys: [images, seg]
+      source_key: images 
+    ResizeWithPadOrCropd: 
+      keys: [images, seg]
+      spatial_size: [160,176,144]
+    # Resized:
+    #   keys: images
+    #   spatial_size: [-1,-1,24]
+
+loader:
+  num_workers: 8
+  batch_size:
+    train: 4
+    test: 1
+  shuffle:
+    train: True
+    test: False
+  # stratified_batch: False
+
+model:
+  model_params:
+    img_size: [160,176,144]
+    patch_size: 16
+    # Vit-B
+    embed_dim: 768
+    num_heads: 12
+    depth: 12
+    mask_ratio: 0.6 # equal for all modalities
+    decoder_reconstruct_rate: 0.5
+    # # Vit-Ti for output adapters - default is as in paper
+    # decoder_depth: 12
+    # decoder_num_heads: 3
+    # decoder_embed_dim: 192
+    # use_x_attn_block: True
+    num_seg_classes: 4
+
+
+# irrelevant for testing
+training:
+  num_epochs: 400
+  grad_acc_steps: 4
+  ckpt_frequency: 200 
+  monitoring:
+    frequency: 5 # monitor every 5 epochs -> also validation frequency
+  log_images_every_nth_val: 2 # avoid clutter by logging images every 10th epoch (frequency * this)
+  optimizer:
+    AdamW:
+      lr: 1e-4
+      weight_decay: 0.05  
+  scheduler:
+    OneCycleLR:
+      max_lr: 1e-4
+      epochs: 400
+      steps_per_epoch: 1
+      pct_start: 0.1 # first 40 epochs, as in paper
+      div_factor: 100 
+      final_div_factor: 1e6 # decay to 1e-10
+  loss:
+    loss_instances:
+      # define loss per modality - needs to be list or hydra gives repeated keys error
+      - MSELoss: {}
+      - MSELoss: {}
+      - MSELoss: {}
+      - MSELoss: {}
+      - CrossEntropyLoss: 
+          ignore_index: 0
+
+      # - DiceCELoss:
+      #     include_background: False
+      #     to_onehot_y: True
+
+    loss_weights: [0.25, 0.25, 0.25, 0.25, 0.2]
+
+
+testing: {}
