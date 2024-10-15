@@ -7,7 +7,7 @@ name: example_experiment
 general:
   train: True  
   test: True  # True
-  gpus: 1 # 1 for GPU, 0 for CPU
+  gpus: 2 # 1 for GPU, 0 for CPU
   seed: 0
   log_pth: ./logs #directory to create a subdirectory for the experiment results
   log_wandb: True
@@ -45,7 +45,7 @@ transforms:
 loader:
   num_workers: 8
   batch_size:
-    train: 4
+    train: 16 # per gpu, 19 seems to be the max for 48G
     test: 1
   shuffle:
     train: True
@@ -61,7 +61,7 @@ model:
     num_heads: 12
     depth: 12
     mask_ratio: 0.6 # equal for all modalities
-    decoder_reconstruct_rate: 0.5
+    decoder_reconstruct_rate: 0.6
     # # Vit-Ti for output adapters - default is as in paper
     # decoder_depth: 12
     # decoder_num_heads: 3
@@ -73,7 +73,7 @@ model:
 # irrelevant for testing
 training:
   num_epochs: 400
-  grad_acc_steps: 4
+  grad_acc_steps: 16
   ckpt_frequency: 200 
   monitoring:
     frequency: 5 # monitor every 5 epochs -> also validation frequency

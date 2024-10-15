@@ -1,5 +1,6 @@
 import hydra
 import wandb
+from math import ceil
 from pathlib import Path   
 from pytorch_lightning.trainer import Trainer
 from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
@@ -16,7 +17,7 @@ def train(cfg, train_loader, val_loader):
     base = MultiMAETrainer(cfg)
     trainer_opts = {
         "max_epochs": cfg.training.num_epochs,
-        "log_every_n_steps": len(train_loader) // 5,
+        "log_every_n_steps": ceil(len(train_loader) / 5),
         "logger": False,
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
         "devices": cfg.general.gpus  if cfg.general.gpus else None, 
