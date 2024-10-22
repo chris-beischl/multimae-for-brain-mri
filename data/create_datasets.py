@@ -55,7 +55,10 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
     # ]
     patient_dict = {"dataset": dataset, "patient_id": patient_id, "images": images}
     if 'seg' in cfg.datasets.sequences_to_use:
-        seg = list(patient.glob(f"*seg*"))[0]
+        seg = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*seg*"))))
+        if len(seg) > 1:
+            imgs = list(filter(lambda x: "sri" in str(x),seg))
+        seg = seg[0]
         if "aurora" in path.lower():
             patient_dict["seg_aurora"] = str(seg)
         else:
