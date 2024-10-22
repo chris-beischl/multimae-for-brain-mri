@@ -12,6 +12,13 @@ from torch.utils.data import DataLoader
 from torch import tensor, zeros
 # from pytorch_lightning.trainer.supporters import CombinedLoader
 
+bratsmets_sequence_mapper = {
+    'fla': 't2f',
+    't1': 't1n',
+    't1c': 't1c',
+    't2': 't2w',
+}
+
 def get_patient_dict(path: str, cfg, df, label_key="disease"):
     # disease_book = ["glioma", "meningioma", "metastasis"]
     patient = Path(path)
@@ -26,13 +33,20 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
                 if len(imgs) > 1:
                     imgs = list(filter(lambda x: "sri" in str(x),imgs))
                 images.append(str(imgs[0]))
-            except IndexError:
-                if seq_name == "fla":
-                    seq_name = "flair"
-                imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
-                if len(imgs) > 1:
-                    imgs = list(filter(lambda x: "sri" in str(x),imgs))
-                images.append(str(imgs[0]))
+            except:
+                try:
+                    seq_name = bratsmets_sequence_mapper[seq_name]
+                    imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
+                    if len(imgs) > 1:
+                        imgs = list(filter(lambda x: "sri" in str(x),imgs))
+                    images.append(str(imgs[0]))
+                except:
+                    if seq_name == "fla" or seq_name == "t2f":
+                        seq_name = "flair"
+                    imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
+                    if len(imgs) > 1:
+                        imgs = list(filter(lambda x: "sri" in str(x),imgs))
+                    images.append(str(imgs[0]))
                 
     # images = [
     #     str(list(patient.glob(f"*{seq_name}.nii.gz"))[0])
