@@ -36,5 +36,6 @@ config/*.yaml
 *.pth
 ./*.json
 datasets/*.json
+datasets/*.py
 recovered_files/
 *.sh
