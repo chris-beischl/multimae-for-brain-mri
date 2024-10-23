@@ -171,7 +171,7 @@ class MultiMAETrainer(BaseTrainer):
         outputs = self.model(batch, return_as_image=False) # patch space okay for training
         total_loss = self._training_loss(outputs, batch)
 
-        self.log("loss/train", total_loss, on_step=True, on_epoch=False, sync_dist=True)
+        self.log("loss/train", total_loss, on_step=False, on_epoch=True, sync_dist=True)
 
         return total_loss
     
@@ -195,7 +195,7 @@ class MultiMAETrainer(BaseTrainer):
                 self.log(f"val/{name}/{task}", metric(*pair), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])    
     
         total_loss, _ = self.loss(pairs) 
-        self.log("loss/val", total_loss, on_epoch=True, sync_dist=True,)
+        self.log("loss/val", total_loss,on_step=False, on_epoch=True, sync_dist=True,)
 
         
         if batch_idx == self.random_batch_idx:

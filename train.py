@@ -17,7 +17,7 @@ def train(cfg, train_loader, val_loader):
     base = MultiMAETrainer(cfg)
     trainer_opts = {
         "max_epochs": cfg.training.num_epochs,
-        "log_every_n_steps": ceil(len(train_loader) / 5),
+        # "log_every_n_steps": ceil(len(train_loader) / max(1,cfg.general.gpus)),
         "logger": False,
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
         "devices": cfg.general.gpus  if cfg.general.gpus else None, 
