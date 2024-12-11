@@ -2,6 +2,7 @@ import hydra
 import wandb
 from math import ceil
 from pathlib import Path   
+import torch
 from pytorch_lightning.trainer import Trainer
 from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
 
@@ -18,6 +19,7 @@ def train(cfg, train_loader, val_loader):
     trainer_opts = {
         "max_epochs": cfg.training.num_epochs,
         # "log_every_n_steps": ceil(len(train_loader) / max(1,cfg.general.gpus)),
+        "log_every_n_steps": 1,
         "logger": False,
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
         "devices": cfg.general.gpus  if cfg.general.gpus else None, 
@@ -44,7 +46,7 @@ def train(cfg, train_loader, val_loader):
         # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
         base = MultiMAETrainer.load_from_checkpoint(
             cfg.model.pretrain_path,
-            cfg=cfg
+            # cfg=cfg
         )
 
     log_path = cfg.general.log_pth
@@ -76,6 +78,12 @@ def train(cfg, train_loader, val_loader):
 def main(cfg: Config) -> None:
 
     cfg = init_experiment(cfg)
+    
+    print(cfg)
+    print(f"Has CUDA: {torch.cuda.is_available()}")
+    
+    torch.multiprocessing.set_sharing_strategy('file_system') 
+    
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(cfg)
     train_loader, val_loader, _ = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
     

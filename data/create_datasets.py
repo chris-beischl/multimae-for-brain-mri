@@ -137,6 +137,7 @@ def get_datasets(cfg):
     # Read transforms
     train_transform_list = []
     for name, options in cfg.transforms.train.items():    
+        print(name, options)
         train_transform_list.append(getattr(transforms, name)(**options))
 
     test_transform_list = []
@@ -149,36 +150,37 @@ def get_datasets(cfg):
     default_transforms = [
         transforms.LoadImaged(keys=["images","seg","seg_aurora"],image_only=False,ensure_channel_first=True,allow_missing_keys=True),
         # do label mapping and unite under "seg" key
-        transforms.Compose([
-            transforms.MapLabelValued(keys="seg",orig_labels=[0,1,2,4],target_labels=[0,1,2,3],allow_missing_keys=True),
-            transforms.MapLabelValued(keys="seg_aurora",orig_labels=[0,1,2],target_labels=[0,2,3],allow_missing_keys=True),
-            transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
-        ]),
+        # transforms.Compose([
+        transforms.MapLabelValued(keys="seg",orig_labels=[0,1,2,4],target_labels=[0,1,2,3],allow_missing_keys=True),
+        transforms.MapLabelValued(keys="seg_aurora",orig_labels=[0,1,2],target_labels=[0,2,3],allow_missing_keys=True),
+        transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
+        # ]),
         transforms.Orientationd(keys=keys, axcodes="RAS"),
-        transforms.ScaleIntensityRangePercentilesd(
-            keys="images",
-            lower=0.1,
-            upper=99.9,
-            b_min=0,
-            b_max=1,
-            clip=True,
-            relative=False,
-            channel_wise=True,
-        ),
+        # transforms.ScaleIntensityRangePercentilesd(
+        #     keys="images",
+        #     lower=0.1,
+        #     upper=99.9,
+        #     b_min=0,
+        #     b_max=1,
+        #     clip=True,
+        #     relative=False,
+        #     channel_wise=True,
+        # ),
+        transforms.NormalizeIntensityd(keys="images", channel_wise=True, nonzero=True), 
         transforms.EnsureTyped(keys=keys,dtype=np.float32),
         transforms.ToTensord(keys=keys),
-        transforms.Compose([
-            transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
-            transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
-            transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
-        ])
+        # transforms.Compose([
+        transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
+        transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
+        transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
+        # ])
     ]
 
     train_transforms = transforms.Compose(
-        [*default_transforms[:-1], *train_transform_list, default_transforms[-1]]
+        [*default_transforms[:-3], *train_transform_list, *default_transforms[-3:]]
     ) 
     test_transforms = transforms.Compose(
-        [*default_transforms[:-1], *test_transform_list, default_transforms[-1]]
+        [*default_transforms[:-3], *test_transform_list, *default_transforms[-3:]]
     )
 
     return (train_data, val_data), (test_data, None), train_transforms, test_transforms
@@ -228,8 +230,9 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
     elif cfg.datasets.cached_dataset:
         print(f"Using cached dataset")
         cache_train = float(cfg.general.train)
-        train_dataset = CacheDataset(data=train_data, transform=train_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers)
-        val_dataset = CacheDataset(data=val_data, transform=test_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers)
+        print(f"Train cache rate: {cache_train}")
+        train_dataset = CacheDataset(data=train_data, transform=train_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers, progress=True)
+        val_dataset = CacheDataset(data=val_data, transform=test_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers, progress=True)
         # maybe no need to keep test in cache during training
         cache_test = float(not cfg.general.train)
         test_dataset = CacheDataset(data=test_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)

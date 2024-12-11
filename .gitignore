@@ -39,3 +39,4 @@ datasets/*.json
 datasets/*.py
 recovered_files/
 *.sh
+*.out
