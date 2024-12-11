@@ -2,25 +2,27 @@ defaults:
   - base_config
   - _self_
 
-name: example_experiment
+name: example #bratsmets-vit-b_crossatt3decoder768-96crop
 
 general:
   train: True  
   test: True  # True
-  gpus: 2 # 1 for GPU, 0 for CPU
+  gpus: 1 # 1 for GPU, 0 for CPU
   seed: 0
   log_pth: ./logs #directory to create a subdirectory for the experiment results
   log_wandb: True
   run_id: null
 
 datasets:
-  train_paths_json: ./datasets/paths_aurora_val.json 
-  val_paths_json: ./datasets/paths_aurora_val.json 
-  test_paths_json: ./datasets/paths_aurora_val.json  #./datasets/brats_paths_train.json 
+  train_paths_json: ./datasets/paths_bratsmets_val.json 
+  val_paths_json: ./datasets/paths_bratsmets_val.json 
+  test_paths_json: ./datasets/paths_bratsmets_val.json  #./datasets/brats_paths_train.json 
   sequences_to_use: [t1, t1c, t2, fla, seg]
   # disease_book: ./datasets/disease_book.json
   # disease_order: ./datasets/disease_order.json
   label_csv: ./datasets/labels_all.csv
+  cache_dir: ./cache
+  # cached_dataset: True
   # label_name: disease
 
 transforms:
@@ -28,24 +30,54 @@ transforms:
     CropForegroundd: 
       keys: [images, seg]
       source_key: images 
-    ResizeWithPadOrCropd: 
+    RandSpatialCropd:
       keys: [images, seg]
-      spatial_size: [160,176,144]
+      roi_size: [96,96,96]
+      random_size: False
+      random_center: True
+    # ResizeWithPadOrCropd: 
+    #   keys: [images, seg]
+    #   spatial_size: [160,192,144]
+    RandAdjustContrastd:
+      keys: images
+      prob: 0.5
+      gamma: [0.5, 1.5]
+    RandGaussianSmoothd:
+      keys: images
+      prob: 0.5
+      # sigma: [0.5, 1.5]
+    RandFlipd:
+      keys: [images,seg]
+      spatial_axis: [0,1]
+      prob: 0.5
+    RandRotated:
+      keys: [images,seg]
+      mode: ['bilinear', 'nearest']
+      prob: 0.5  
+      range_x: 0.17
+      range_y: 0.17
+      range_z: 0.17
+      keep_size: True
   test: 
     CropForegroundd: 
       keys: [images, seg]
       source_key: images 
-    ResizeWithPadOrCropd: 
+    RandSpatialCropd:
       keys: [images, seg]
-      spatial_size: [160,176,144]
+      roi_size: [96,96,96]
+      random_size: False
+      random_center: True
+    # ResizeWithPadOrCropd: 
+    #   keys: [images, seg]
+    #   spatial_size: [160,192,144]
     # Resized:
     #   keys: images
     #   spatial_size: [-1,-1,24]
 
 loader:
-  num_workers: 8
+  num_workers: 1
   batch_size:
-    train: 16 # per gpu, 19 seems to be the max for 48G
+    train: 8 # per gpu, 16 seems to be the max for 48G
     test: 1
   shuffle:
     train: True
@@ -54,42 +86,49 @@ loader:
 
 model:
   model_params:
-    img_size: [160,176,144]
+    img_size: [96,96,96]
     patch_size: 16
     # Vit-B
     embed_dim: 768
     num_heads: 12
     depth: 12
-    mask_ratio: 0.6 # equal for all modalities
-    decoder_reconstruct_rate: 0.6
+    mask_ratio: 0.5 # equal for all modalities
+    decoder_reconstruct_rate: 1.0
     # # Vit-Ti for output adapters - default is as in paper
-    # decoder_depth: 12
-    # decoder_num_heads: 3
-    # decoder_embed_dim: 192
+    decoder_depth: 3
+    decoder_num_heads: 12
+    decoder_embed_dim: 768
     # use_x_attn_block: True
     num_seg_classes: 4
 
 
 # irrelevant for testing
 training:
-  num_epochs: 400
+  num_epochs: 200
   grad_acc_steps: 16
-  ckpt_frequency: 200 
+  ckpt_frequency: 100 
   monitoring:
-    frequency: 5 # monitor every 5 epochs -> also validation frequency
+    frequency: 1 # monitor every 5 epochs -> also validation frequency
   log_images_every_nth_val: 2 # avoid clutter by logging images every 10th epoch (frequency * this)
   optimizer:
     AdamW:
-      lr: 1e-4
+      lr: 5e-4
       weight_decay: 0.05  
   scheduler:
-    OneCycleLR:
-      max_lr: 1e-4
-      epochs: 400
-      steps_per_epoch: 1
-      pct_start: 0.1 # first 40 epochs, as in paper
-      div_factor: 100 
-      final_div_factor: 1e6 # decay to 1e-10
+    ReduceLROnPlateau:
+      mode: min
+      factor: 0.1
+      patience: 5
+    # CosineAnnealingLR:
+    #   T_max: 40
+    #   eta_min: 1e-8
+    # OneCycleLR:
+    #   max_lr: 1e-4
+    #   epochs: 400
+    #   steps_per_epoch: 1
+    #   pct_start: 0.1 # first 40 epochs, as in paper
+    #   div_factor: 100 
+    #   final_div_factor: 1e6 # decay to 1e-10
   loss:
     loss_instances:
       # define loss per modality - needs to be list or hydra gives repeated keys error

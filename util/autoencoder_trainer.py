@@ -23,6 +23,8 @@ class AutoEncoderTrainer(BaseTrainer):
             }
         }
 
+    def forward(self, x):
+        return self.model(x)
 
     def training_step(self, batch: dict, batch_idx: int) -> dict:
         preds = self(batch["images"]) # (recon, img)

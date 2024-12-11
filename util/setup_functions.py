@@ -89,7 +89,7 @@ def _recursive_confdict2dict(cfg_dict):
         if isinstance(v, DictConfig):
             cfg_dict_new[k] = _recursive_confdict2dict(v)
         elif isinstance(v, Path):
-            cfg_dict_new[k] = str(v)
+            cfg_dict_new[k] = str(v.expanduser().resolve())
         
     return cfg_dict_new
 
