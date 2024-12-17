@@ -11,6 +11,7 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
 from util import init_experiment, wandblogger, MultiMAETrainer
+from util.multimae_checkpoint import MultiMAECheckpoint
 
 print("finished importing.") 
 
@@ -56,17 +57,32 @@ def train(cfg, train_loader, val_loader):
     log_path = cfg.general.log_pth
     trainer_opts["callbacks"].extend(
         [
-            ModelCheckpoint(
+            # ModelCheckpoint(
+            #     dirpath=log_path / "checkpoints",
+            #     filename=f"best_model",
+            #     save_top_k=1,
+            #     verbose=True,
+            #     monitor=cfg.training.monitoring.monitor,
+            #     mode="max" if "loss" not in cfg.training.monitoring.monitor else "min",
+            # ),
+            # ModelCheckpoint(
+            #     dirpath=log_path / "checkpoints",
+            #     filename="{epoch}",
+            #     verbose=True,
+            #     every_n_epochs=cfg.training.ckpt_frequency,
+            #     save_top_k=-1,
+            # ),
+            MultiMAECheckpoint(
                 dirpath=log_path / "checkpoints",
-                filename=f"best_model",
+                checkpoint_name=f"best_model",
                 save_top_k=1,
                 verbose=True,
                 monitor=cfg.training.monitoring.monitor,
                 mode="max" if "loss" not in cfg.training.monitoring.monitor else "min",
             ),
-            ModelCheckpoint(
+            MultiMAECheckpoint(
                 dirpath=log_path / "checkpoints",
-                filename="{epoch}",
+                checkpoint_name="{epoch}",
                 verbose=True,
                 every_n_epochs=cfg.training.ckpt_frequency,
                 save_top_k=-1,

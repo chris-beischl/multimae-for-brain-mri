@@ -1,6 +1,8 @@
 import torch
 import matplotlib.pyplot as plt
 
+import os
+from typing import Union, Dict
 from random import randint
 from einops import rearrange
 from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
@@ -257,3 +259,87 @@ class MultiMAETrainer(BaseTrainer):
                 x.set_xticks([])
 
         return fig
+
+    def create_model_checkpoints(self, path: str):
+        if not os.path.exists(path):
+            os.makedirs(path)
+
+        # input adapters
+        for task in self.model.input_adapters:
+            adapter = self.model.input_adapters[task]
+            adapter_path = os.path.join(path, f"{task}_input_adapter.pt")
+            torch.save(adapter.state_dict(), adapter_path)
+
+        # encoder
+        encoder_path = os.path.join(path, "encoder.pt")
+        torch.save(self.model.encoder.state_dict(), encoder_path)
+
+        # output adapters
+        for task in self.model.output_adapters:
+            adapter = self.model.output_adapters[task]
+            adapter_path = os.path.join(path, f"{task}_output_adapter.pt")
+            torch.save(adapter.state_dict(), adapter_path)
+
+        if self.model.num_global_tokens > 0:
+            global_token_path = os.path.join(path, "global_tokens.pt")
+            torch.save(self.model.global_tokens, global_token_path)
+
+        pos_emb_path = os.path.join(path, "pos_embed.pt")
+        torch.save(self.model.pos_embed, pos_emb_path)
+
+    def load_model_checkpoints(self, path: Union[str, Dict[str, str]]):
+        # if path is string, it represents a directory in which potentially
+        # multiple model files are locatel.
+        if isinstance(path, str):
+            tmp = {}
+            for file in os.listdir(path):
+                filename = file.split(".")[0]
+                tmp[filename] = os.path.join(path, file)
+            path = tmp
+
+        map_location = None if torch.cuda.is_available() else torch.device("cpu")
+
+        # input adapters:
+        for task in self.model.input_adapters:
+            # only load specified input adapters
+            if (
+                self.load_input_adapters is not None
+                and task not in self.load_input_adapters
+            ):
+                continue
+            adapter = self.model.input_adapters[task]
+            adapter.load_state_dict(
+                torch.load(path[f"{task}_input_adapter"], map_location=map_location)
+            )
+
+        # encoder
+        # encoder_path = os.path.join(path, "encoder.pt")
+        self.model.encoder.load_state_dict(
+            torch.load(path["encoder"], map_location=map_location)
+        )
+
+        # output adapters
+        for task in self.model.output_adapters:
+            # only load specified output adapters
+            if (
+                self.load_output_adapters is not None
+                and task not in self.load_output_adapters
+            ):
+                continue
+            adapter = self.model.output_adapters[task]
+            adapter_state_dict = torch.load(
+                path[f"{task}_output_adapter"], map_location=map_location
+            )
+            for name, param in adapter_state_dict.items():
+                if "pos_emb" in name:
+                    if adapter.pos_embed.shape != param.shape:
+                        adapter_state_dict[name] = adapter.pos_embed
+            adapter.load_state_dict(adapter_state_dict)
+
+        pos_embed = torch.load(path["pos_embed"], map_location=map_location)
+        if self.model.pos_embed.shape != pos_embed.shape:
+            print(
+                f"Shape of pos_embed in model: {self.model.pos_embed.shape} and in checkpoint: {pos_embed.shape} do not match. Skipping loading pos_embed."
+            )
+        else:
+            self.model.pos_embed = pos_embed
