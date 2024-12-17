@@ -37,6 +37,7 @@ config/*.yaml
 ./*.json
 datasets/*.json
 datasets/*.py
+datasets/preprocessed/*
 recovered_files/
 *.sh
 *.out

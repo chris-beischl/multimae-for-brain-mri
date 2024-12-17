@@ -38,6 +38,7 @@ class TransformConfig:
     # tf_library: TransformLibrary = TransformLibrary.torchio
     train: dict[str, Any] = field(default_factory=dict)
     test: dict[str, Any] = field(default_factory=dict)
+    norm: dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class DataConfig:
@@ -51,6 +52,7 @@ class DataConfig:
     # disease_book: Path = MISSING
     cache_dir: Optional[Path] = None
     cached_dataset: bool = False
+    preprocessed_dataset: bool = False
     sequences_to_use: List[str] = field(default_factory=lambda: ["t1", "t1c","t2", "fla", "seg"])
     
 # @dataclass

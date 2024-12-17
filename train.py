@@ -1,3 +1,5 @@
+print("start importing...")
+
 import hydra
 import wandb
 from math import ceil
@@ -9,6 +11,8 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
 from util import init_experiment, wandblogger, MultiMAETrainer
+
+print("finished importing.") 
 
 load_config_store()
 

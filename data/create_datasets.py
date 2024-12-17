@@ -6,10 +6,12 @@ import pandas as pd
 # from math import ceil
 from sklearn.model_selection import train_test_split #, KFold, StratifiedKFold
 from monai.data import Dataset, PersistentDataset, CacheDataset, list_data_collate
+from monai.transforms import Transform
 from monai.data.utils import no_collation
 import monai.transforms as transforms
 from torch.utils.data import DataLoader
-from torch import tensor, zeros
+from torch import tensor, zeros, load as torch_load, from_numpy as torch_from_numpy
+import os
 # from pytorch_lightning.trainer.supporters import CombinedLoader
 
 bratsmets_sequence_mapper = {
@@ -79,15 +81,20 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
         
     return patient_dict
 
-def get_datasets(cfg):
+def get_datasets(cfg, ):
     """
     Assuming folder structure:
 
     data_path / CTs
     """
+
+    if cfg.datasets.preprocessed_dataset:
+        return get_preprocessed_datasets(cfg)
+    
     print("Creating datasets...")
 
     train_paths = cfg.datasets.train_paths_json.expanduser().resolve()
+    print(f"Train paths: {train_paths}")
     with open(train_paths, "r") as f:
         train_patients = json.load(f)
     val_paths = cfg.datasets.val_paths_json.expanduser().resolve()
@@ -144,6 +151,16 @@ def get_datasets(cfg):
     for name, options in cfg.transforms.test.items():
         test_transform_list.append(getattr(transforms, name)(**options))  # empty if no test transforms given
 
+    norm_transform_list = [] 
+    for name, options in cfg.transforms.get("norm", {}).items(): 
+        norm_transform_list.append(getattr(transforms, name)(**options))
+     
+    # if no normalization is given, default to NormalizeIntensityd
+    if not norm_transform_list: 
+        print(f"norm_transformation: defaulting to NormalizeIntensityd")
+        norm_transform_list = [transforms.NormalizeIntensityd(keys="images", channel_wise=True, nonzero=True)]
+    print(f"norm_transform_list: {norm_transform_list}")     
+
     # Define transforms
     keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
     modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
@@ -156,6 +173,7 @@ def get_datasets(cfg):
         transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
         # ]),
         transforms.Orientationd(keys=keys, axcodes="RAS"),
+        *norm_transform_list,
         # transforms.ScaleIntensityRangePercentilesd(
         #     keys="images",
         #     lower=0.1,
@@ -166,7 +184,7 @@ def get_datasets(cfg):
         #     relative=False,
         #     channel_wise=True,
         # ),
-        transforms.NormalizeIntensityd(keys="images", channel_wise=True, nonzero=True), 
+        # transforms.NormalizeIntensityd(keys="images", channel_wise=True, nonzero=True), 
         transforms.EnsureTyped(keys=keys,dtype=np.float32),
         transforms.ToTensord(keys=keys),
         # transforms.Compose([
@@ -185,6 +203,86 @@ def get_datasets(cfg):
 
     return (train_data, val_data), (test_data, None), train_transforms, test_transforms
 
+class LoadPreprocessedData(Transform):
+    def __init__(self): 
+        super(LoadPreprocessedData, self).__init__()
+
+    def __call__(self, data): 
+        data_path = Path(data)
+        # print(data_path)
+        
+        data_dict = torch_load(data_path.joinpath("misc.pt"))
+        
+        # Load tensor data:
+        for file in os.listdir(data_path): 
+            file_path = data_path.joinpath(file)
+            if file_path.suffix == ".npy": 
+                data_dict[file_path.stem] = torch_from_numpy(np.load(file_path, mmap_mode="r"))
+        return data_dict 
+
+def get_preprocessed_datasets(cfg, ):
+    print("Loading preprocessed datasets...")
+
+    train_paths = cfg.datasets.train_paths_json.expanduser().resolve()
+    with open(train_paths, "r") as f:
+        train_data = json.load(f)
+    val_paths = cfg.datasets.val_paths_json.expanduser().resolve()
+    with open(val_paths, "r") as f:
+        val_data = json.load(f)
+    test_paths = cfg.datasets.test_paths_json.expanduser().resolve()
+    with open(test_paths, "r") as f:
+        test_data = json.load(f) 
+        
+    # Read transforms
+    train_transform_list = []
+    for name, options in cfg.transforms.train.items():    
+        print(name, options)
+        train_transform_list.append(getattr(transforms, name)(**options))
+
+    test_transform_list = []
+    for name, options in cfg.transforms.test.items():
+        test_transform_list.append(getattr(transforms, name)(**options))  # empty if no test transforms given
+        
+    # Define transforms
+    keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
+    modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
+    
+    mmap_transform = LoadPreprocessedData(load_misc=True, load_tensor=True)
+    
+    default_transforms = [
+        transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
+        transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
+        transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
+        # ])
+    ]
+
+    if train_transform_list: 
+        train_transforms = transforms.Compose(
+            [mmap_transform, *train_transform_list, *default_transforms]
+        )
+    else: 
+        train_transforms = transforms.Compose(
+            [mmap_transform]
+        )
+
+    if test_transform_list:
+        test_transforms = transforms.Compose(
+            [mmap_transform, *test_transform_list, *default_transforms]
+        )
+    else: 
+        test_transforms = transforms.Compose(
+            [mmap_transform]
+        )
+
+    # train_transforms = transforms.Compose(
+    #     [mmap_transform, *train_transform_list, *default_transforms]
+    # ) 
+    # test_transforms = transforms.Compose(
+    #     [mmap_transform, *test_transform_list, *default_transforms]
+    # )
+
+    return (train_data, val_data), (test_data, None), train_transforms, test_transforms
+
 def read_splits(train_data, splits):
     train_split = []
     # train_events = []
@@ -198,7 +296,6 @@ def read_splits(train_data, splits):
             else:
                 continue 
     return (train_split, val_split) 
-
 
 def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_transforms):
     
