@@ -49,10 +49,12 @@ def train(cfg, train_loader, val_loader):
         # else:
         #     ckpt_name = f"best_model.ckpt"
         # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
-        base = MultiMAETrainer.load_from_checkpoint(
-            cfg.model.pretrain_path,
-            # cfg=cfg
-        )
+        
+        base.load_model_checkpoints(cfg.model.pretrain_path)
+        # base = MultiMAETrainer.load_from_checkpoint(
+        #     cfg.model.pretrain_path,
+        #     # cfg=cfg
+        # )
 
     log_path = cfg.general.log_pth
     trainer_opts["callbacks"].extend(

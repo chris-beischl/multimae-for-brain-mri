@@ -247,7 +247,7 @@ def get_preprocessed_datasets(cfg, ):
     keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
     modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
     
-    mmap_transform = LoadPreprocessedData(load_misc=True, load_tensor=True)
+    mmap_transform = LoadPreprocessedData()
     
     default_transforms = [
         transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),

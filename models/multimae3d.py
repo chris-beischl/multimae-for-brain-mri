@@ -97,6 +97,48 @@ def unshuffle_patches(
     return patches
 
 
+# Function taken from Johannes Brandt Code
+def build_3d_sincos_position_embedding(
+    grid_size, embed_dim, temperature=10000.0
+):
+    grid_size = to_3tuple(grid_size)
+    h, w, d = grid_size
+    grid_h = torch.arange(h, dtype=torch.float32)
+    grid_w = torch.arange(w, dtype=torch.float32)
+    grid_d = torch.arange(d, dtype=torch.float32)
+
+    grid_h, grid_w, grid_d = torch.meshgrid(grid_h, grid_w, grid_d)
+    assert (
+        embed_dim % 6 == 0
+    ), "Embed dimension must be divisible by 6 for 3D sin-cos position embedding"
+    pos_dim = embed_dim // 6
+    omega = torch.arange(pos_dim, dtype=torch.float32) / pos_dim
+    omega = 1.0 / (temperature**omega)
+    out_h = torch.einsum("m,d->md", [grid_h.flatten(), omega])
+    out_w = torch.einsum("m,d->md", [grid_w.flatten(), omega])
+    out_d = torch.einsum("m,d->md", [grid_d.flatten(), omega])
+    pos_emb = torch.cat(
+        [
+            torch.sin(out_h),
+            torch.cos(out_h),
+            torch.sin(out_w),
+            torch.cos(out_w),
+            torch.sin(out_d),
+            torch.cos(out_d),
+        ],
+        dim=1,
+    )[None, :, :]
+
+    # assert num_tokens == 1 or num_tokens == 0, "Number of tokens must be of 0 or 1"
+    # if num_tokens == 1:
+    #     pe_token = torch.zeros([1, 1, embed_dim], dtype=torch.float32)
+    #     pos_embed = nn.Parameter(torch.cat([pe_token, pos_emb], dim=1))
+    # else:
+    #     pos_embed = nn.Parameter(pos_emb)
+    pos_embed = nn.Parameter(pos_emb)
+    pos_embed.requires_grad = False
+    return pos_embed
+
 def build_perceptron_position_embedding(num_patches, embed_dim):
     # TODO: Add source: MAEv3 code, slightly altered
     pos_embed = torch.rand([1, num_patches, embed_dim])
@@ -104,6 +146,24 @@ def build_perceptron_position_embedding(num_patches, embed_dim):
     nn.init.normal_(pos_embed, std=0.02)
     return nn.Parameter(pos_embed)
 
+def interpolate_pos_embed(
+    pos_embed: torch.Tensor,
+    old_grid_size: Union[int, Tuple[int, int, int]],
+    new_grid_size: Union[int, Tuple[int, int, int]],
+):
+    old_grid_size = to_3tuple(old_grid_size)
+    new_grid_size = to_3tuple(new_grid_size)
+    pos_embed = rearrange(pos_embed, "c (nx ny nz) z -> c nx ny nz z", nx=old_grid_size[0], ny=old_grid_size[1], nz=old_grid_size[2])
+    pos_embed = pos_embed.permute(0, 4, 1, 2, 3)
+    pos_embed = torch.nn.functional.interpolate(
+        pos_embed,
+        size=new_grid_size,
+        mode="trilinear",
+        align_corners=False,
+    )
+    pos_embed = pos_embed.permute(0, 2, 3, 4, 1)
+    pos_embed = rearrange(pos_embed, "c nx ny nz z -> c (nx ny nz) z")
+    return pos_embed
 
 # =============================================================================
 # DRLoc for multiple tasks
@@ -437,6 +497,10 @@ class SpacialOutputAdapter(nn.Module):
                 * self.patchified_dim[2],
                 embed_dim=embed_dim,
             )
+        elif pos_embed_type == "sincos":
+            self.pos_embed = build_3d_sincos_position_embedding(
+                grid_size=self.patchified_dim, embed_dim=embed_dim
+            )
         else:
             raise NotImplementedError(
                 f"pos_embed_type {pos_embed_type} not implemented"
@@ -715,6 +779,10 @@ class MultiMAE3D(torch.nn.Module):
         if self.pos_embed_type == "perceptron":
             self.pos_embed = build_perceptron_position_embedding(
                 num_patches=self.num_patches, embed_dim=self.embed_dim
+            )
+        elif pos_embed_type == "sincos":
+            self.pos_embed = build_3d_sincos_position_embedding(
+                grid_size=self.patchified_dim, embed_dim=embed_dim
             )
         else:
             raise NotImplementedError(

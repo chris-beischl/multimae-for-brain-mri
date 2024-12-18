@@ -2,6 +2,7 @@ import torch
 import matplotlib.pyplot as plt
 
 import os
+from pathlib import Path
 from typing import Union, Dict
 from random import randint
 from einops import rearrange
@@ -9,7 +10,7 @@ from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoise
 from torchmetrics import MeanSquaredError, Dice
 
 from util.trainer_base import BaseTrainer
-from models.multimae3d import create_multimae, unshuffle_patches, unpatchify
+from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter
 
 
 class AutoEncoderTrainer(BaseTrainer):
@@ -270,6 +271,14 @@ class MultiMAETrainer(BaseTrainer):
             adapter_path = os.path.join(path, f"{task}_input_adapter.pt")
             torch.save(adapter.state_dict(), adapter_path)
 
+        # save miscellanous model parameters
+        misc = {}
+        misc["num_patches"] = self.model.num_patches
+        misc["patchified_dim"] = self.model.patchified_dim
+        # TODO: add more parameters here
+        misc_path = os.path.join(path, "misc.pt")
+        torch.save(misc, misc_path)
+
         # encoder
         encoder_path = os.path.join(path, "encoder.pt")
         torch.save(self.model.encoder.state_dict(), encoder_path)
@@ -287,59 +296,96 @@ class MultiMAETrainer(BaseTrainer):
         pos_emb_path = os.path.join(path, "pos_embed.pt")
         torch.save(self.model.pos_embed, pos_emb_path)
 
-    def load_model_checkpoints(self, path: Union[str, Dict[str, str]]):
+    @staticmethod
+    def pos_embed_requires_interpolation(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter]):
+        if ("pos_embed" in state_dict) and hasattr(component, "num_patches"):
+            if state_dict["pos_embed"].shape[1] != component.num_patches:
+                return True
+        return False
+    
+    @staticmethod
+    def handle_pos_embed_missmatch(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter], misc: dict):
+        if MultiMAETrainer.pos_embed_requires_interpolation(state_dict, component):
+            state_dict["pos_embed"] = interpolate_pos_embed(
+                state_dict["pos_embed"], misc["patchified_dim"], component.patchified_dim
+            )
+            print(f"{type(component)} Interpolated pos_embed to shape {state_dict['pos_embed'].shape}")
+        return state_dict
+    
+    def load_model_checkpoints(self, path: Union[str, Path, Dict[str, str]], load_input_adapters=None, load_output_adapters=None):
         # if path is string, it represents a directory in which potentially
         # multiple model files are locatel.
-        if isinstance(path, str):
+        if isinstance(path, str) or isinstance(path, Path):
             tmp = {}
             for file in os.listdir(path):
                 filename = file.split(".")[0]
-                tmp[filename] = os.path.join(path, file)
+                if isinstance(path, str):
+                    tmp[filename] = os.path.join(path, file)
+                else: 
+                    tmp[filename] = path.joinpath(file)
             path = tmp
 
+        print(path)
+
         map_location = None if torch.cuda.is_available() else torch.device("cpu")
+
+        # load misc file: 
+        misc_path = path["misc"]
+        misc = torch.load(misc_path, map_location=map_location)
 
         # input adapters:
         for task in self.model.input_adapters:
             # only load specified input adapters
             if (
-                self.load_input_adapters is not None
-                and task not in self.load_input_adapters
+                load_input_adapters is not None
+                and task not in load_input_adapters
             ):
                 continue
             adapter = self.model.input_adapters[task]
-            adapter.load_state_dict(
-                torch.load(path[f"{task}_input_adapter"], map_location=map_location)
-            )
+            state_dict = torch.load(path[f"{task}_input_adapter"], map_location=map_location)
+            state_dict = MultiMAETrainer.handle_pos_embed_missmatch(state_dict, adapter, misc)
+            adapter.load_state_dict(state_dict)
 
         # encoder
         # encoder_path = os.path.join(path, "encoder.pt")
-        self.model.encoder.load_state_dict(
-            torch.load(path["encoder"], map_location=map_location)
-        )
+        self.model.encoder.load_state_dict(torch.load(path["encoder"], map_location=map_location))
+        # state_dict = torch.load(path["encoder"], map_location=map_location)
+        # state_dict = MultiMAETrainer.handle_pos_embed_missmatch(state_dict, self.model.encoder, misc)
+        # self.model.encoder.load_state_dict(state_dict)
 
         # output adapters
         for task in self.model.output_adapters:
             # only load specified output adapters
             if (
-                self.load_output_adapters is not None
-                and task not in self.load_output_adapters
+                load_output_adapters is not None
+                and task not in load_output_adapters
             ):
                 continue
             adapter = self.model.output_adapters[task]
-            adapter_state_dict = torch.load(
-                path[f"{task}_output_adapter"], map_location=map_location
-            )
-            for name, param in adapter_state_dict.items():
-                if "pos_emb" in name:
-                    if adapter.pos_embed.shape != param.shape:
-                        adapter_state_dict[name] = adapter.pos_embed
-            adapter.load_state_dict(adapter_state_dict)
+            state_dict = torch.load(path[f"{task}_output_adapter"], map_location=map_location)
+            state_dict = MultiMAETrainer.handle_pos_embed_missmatch(state_dict, adapter, misc)
+            adapter.load_state_dict(state_dict)
+            
+            # adapter_state_dict = torch.load(
+            #     path[f"{task}_output_adapter"], map_location=map_location
+            # )
+            # for name, param in adapter_state_dict.items():
+            #     if "pos_emb" in name:
+            #         if adapter.pos_embed.shape != param.shape:
+            #             adapter_state_dict[name] = adapter.pos_embed
+            # adapter.load_state_dict(adapter_state_dict)
 
         pos_embed = torch.load(path["pos_embed"], map_location=map_location)
-        if self.model.pos_embed.shape != pos_embed.shape:
-            print(
-                f"Shape of pos_embed in model: {self.model.pos_embed.shape} and in checkpoint: {pos_embed.shape} do not match. Skipping loading pos_embed."
+        if pos_embed.shape[1] != self.model.num_patches: 
+            pos_embed = interpolate_pos_embed(
+                pos_embed, misc["patchified_dim"], self.model.patchified_dim
             )
-        else:
-            self.model.pos_embed = pos_embed
+            print(f"Interpolated pos_embed to shape {pos_embed.shape}")
+        self.model.pos_embed = torch.nn.Parameter(pos_embed, requires_grad=self.model.pos_embed.requires_grad)
+        
+        # if self.model.pos_embed.shape != pos_embed.shape:
+        #     print(
+        #         f"Shape of pos_embed in model: {self.model.pos_embed.shape} and in checkpoint: {pos_embed.shape} do not match. Skipping loading pos_embed."
+        #     )
+        # else:
+        #     self.model.pos_embed = pos_embed
