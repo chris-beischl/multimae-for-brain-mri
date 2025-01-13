@@ -29,7 +29,7 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
     patient_id =  parts[-2] 
     images = []
     for seq_name in cfg.datasets.sequences_to_use:
-        if seq_name != "seg":
+        if seq_name not in ["seg", "synthseg", "synthseg_coarse"]:
             try:
                 imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
                 if len(imgs) > 1:
@@ -57,7 +57,9 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
     # ]
     patient_dict = {"dataset": dataset, "patient_id": patient_id, "images": images}
     if 'seg' in cfg.datasets.sequences_to_use:
-        seg = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*seg*"))))
+        seg = list(filter(lambda x: not x.parts[-1].startswith(".") and ("synthseg" not in str(x)),list(patient.glob(f"*seg*"))))
+        # print([x for x in list(patient.glob(f"*seg*")) if (not x.parts[-1].startswith(".")) and ("synth" not in str(x))])
+        # print(f"seg: {seg}")
         if len(seg) > 1:
             imgs = list(filter(lambda x: "sri" in str(x),seg))
         seg = seg[0]
@@ -65,6 +67,27 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
             patient_dict["seg_aurora"] = str(seg)
         else:
             patient_dict["seg"] = str(seg)
+   
+    # handle synthseg input: 
+    # print(f"get_patient_dict: Combined segmentation: {cfg.datasets.combined_seg}")
+    if cfg.datasets.combined_seg: 
+        # print(f"get_patient_dict: Combined segmentation: {cfg.datasets.combined_seg}")
+    # combined_seg_key: str = "synthseg_coarse":
+        if cfg.datasets.combined_seg_key  == "synthseg":
+            # print("handling synthseg")
+            synthseg = list(filter(lambda x: not x.parts[-1].startswith(".") and ("coarse" not in str(x)),list(patient.glob(f"*synthseg*"))))
+            if len(synthseg) > 1:
+                imgs = list(filter(lambda x: "sri" in str(x),synthseg))
+            synthseg = synthseg[0]
+            patient_dict["synthseg"] = str(synthseg)
+        elif cfg.datasets.combined_seg_key == "synthseg_coarse":
+            # print("handling synthseg_coarse")
+            synthseg_coarse = list(filter(lambda x: not x.parts[-1].startswith(".") and ("coarse" in str(x)),list(patient.glob(f"*synthseg*")))) 
+            # print(f"synthseg_coarse: {synthseg_coarse}")
+            if len(synthseg_coarse) > 1:
+                imgs = list(filter(lambda x: "sri" in str(x),synthseg_coarse))
+            synthseg_coarse = synthseg_coarse[0]
+            patient_dict["synthseg_coarse"] = str(synthseg_coarse)
     
     # some patients need to be skipped according to df
     try:
@@ -90,7 +113,7 @@ def get_datasets(cfg, ):
 
     if cfg.datasets.preprocessed_dataset:
         return get_preprocessed_datasets(cfg)
-    
+     
     print("Creating datasets...")
 
     train_paths = cfg.datasets.train_paths_json.expanduser().resolve()
@@ -162,18 +185,49 @@ def get_datasets(cfg, ):
     print(f"norm_transform_list: {norm_transform_list}")     
 
     # Define transforms
-    keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
-    modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
+    # keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
+    # modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
+    keys = ["images"]
+    if "seg" in cfg.datasets.sequences_to_use:
+        keys.append("seg")
+    if cfg.datasets.combined_seg:
+        keys.append(cfg.datasets.combined_seg_key)
+    # if "synthseg" in cfg.datasets.sequences_to_use:
+    #     keys.append("synthseg")
+    # if "synthseg_coarse" in cfg.datasets.sequences_to_use:
+    #     keys.append("synthseg_coarse")
+    modalities = [x for x in cfg.datasets.sequences_to_use if x not in ["seg", "synthseg", "synthseg_coarse"]]
+    
+    print("modalities: ", modalities)
+
+    if cfg.datasets.use_orientation_transform:
+        orientation_transform = [transforms.Orientationd(keys=keys, axcodes="RAS")]
+    else: 
+        orientation_transform = []
+
+    if cfg.datasets.combined_seg: 
+        print(f"Combined segmentation: {cfg.datasets.combined_seg}")
+        print(f"Combining segmentation maps under key: {cfg.datasets.combined_seg_key}")
+        seg_key = cfg.datasets.combined_seg_key
+        seg_shift = cfg.datasets.combined_seg_shift
+        combined_seg_transforms = [
+            CombineSegmentation(keys=["seg", seg_key], a_key=seg_key, b_key="seg", result_key="seg", b_key_shift=seg_shift), 
+            transforms.DeleteItemsd(keys=[seg_key]),
+        ]
+    else: 
+        combined_seg_transforms = []
+        
     default_transforms = [
-        transforms.LoadImaged(keys=["images","seg","seg_aurora"],image_only=False,ensure_channel_first=True,allow_missing_keys=True),
+        transforms.LoadImaged(keys=["images","seg","seg_aurora","synthseg","synthseg_coarse"],image_only=False,ensure_channel_first=True,allow_missing_keys=True),
         # do label mapping and unite under "seg" key
         # transforms.Compose([
         transforms.MapLabelValued(keys="seg",orig_labels=[0,1,2,4],target_labels=[0,1,2,3],allow_missing_keys=True),
         transforms.MapLabelValued(keys="seg_aurora",orig_labels=[0,1,2],target_labels=[0,2,3],allow_missing_keys=True),
         transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
         # ]),
-        transforms.Orientationd(keys=keys, axcodes="RAS"),
-        *norm_transform_list,
+        # transforms.Orientationd(keys=keys, axcodes="RAS"),
+        *orientation_transform,
+        # *norm_transform_list,
         # transforms.ScaleIntensityRangePercentilesd(
         #     keys="images",
         #     lower=0.1,
@@ -187,7 +241,9 @@ def get_datasets(cfg, ):
         # transforms.NormalizeIntensityd(keys="images", channel_wise=True, nonzero=True), 
         transforms.EnsureTyped(keys=keys,dtype=np.float32),
         transforms.ToTensord(keys=keys),
+        *combined_seg_transforms,
         # transforms.Compose([
+        *norm_transform_list,
         transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
         transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
         transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
@@ -195,13 +251,30 @@ def get_datasets(cfg, ):
     ]
 
     train_transforms = transforms.Compose(
-        [*default_transforms[:-3], *train_transform_list, *default_transforms[-3:]]
+        [*default_transforms[:-4], *train_transform_list, *default_transforms[-4:]]
+        # [*default_transforms[:-3], *train_transform_list, *default_transforms[-3:]]
     ) 
     test_transforms = transforms.Compose(
-        [*default_transforms[:-3], *test_transform_list, *default_transforms[-3:]]
+        [*default_transforms[:-4], *test_transform_list, *default_transforms[-4:]]
     )
 
     return (train_data, val_data), (test_data, None), train_transforms, test_transforms
+
+class CombineSegmentation(transforms.MapTransform): 
+    def __init__(self, keys, a_key, b_key, result_key, b_key_shift=100): 
+        super().__init__(keys)
+        self.a_key = a_key
+        self.b_key = b_key
+        self.result_key = result_key
+        self.b_key_shift = b_key_shift
+        
+    def __call__(self, data):
+        a = data[self.a_key]
+        b = data[self.b_key]
+        b[b != 0] += self.b_key_shift
+        b[b == 0] += a[b == 0]
+        data[self.result_key] = b
+        return data
 
 class LoadPreprocessedData(Transform):
     def __init__(self): 
@@ -244,8 +317,18 @@ def get_preprocessed_datasets(cfg, ):
         test_transform_list.append(getattr(transforms, name)(**options))  # empty if no test transforms given
         
     # Define transforms
-    keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
-    modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
+    # keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
+    # modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
+    keys = ["images"]
+    if "seg" in cfg.datasets.sequences_to_use:
+        keys.append("seg")
+    if "synthseg" in cfg.datasets.sequences_to_use:
+        keys.append("synthseg")
+    if "synthseg_coarse" in cfg.datasets.sequences_to_use:
+        keys.append("synthseg_coarse")
+    modalities = [x for x in cfg.datasets.sequences_to_use if x not in ["seg", "synthseg", "synthseg_coarse"]]
+    
+    print("modalities: ", modalities)
     
     mmap_transform = LoadPreprocessedData()
     

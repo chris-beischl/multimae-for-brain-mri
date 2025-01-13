@@ -53,7 +53,11 @@ class DataConfig:
     cache_dir: Optional[Path] = None
     cached_dataset: bool = False
     preprocessed_dataset: bool = False
+    use_orientation_transform: bool = True
     sequences_to_use: List[str] = field(default_factory=lambda: ["t1", "t1c","t2", "fla", "seg"])
+    combined_seg: bool = False
+    combined_seg_key: str = "synthseg_coarse"
+    combined_seg_shift: int = 60
     
 # @dataclass
 # class SplitConfig:
@@ -79,6 +83,8 @@ class LoaderConfig:
 @dataclass
 class ModelConfig:
     pretrain_path: Optional[Path] = None
+    pretrain_input_adapters: Optional[List[str]] = None
+    pretrain_output_adapters: Optional[List[str]] = None
     only_masked_loss: bool = False
     model_params: dict[str, Any] = field(default_factory=dict)
 
@@ -108,6 +114,9 @@ class TrainParamsConfig:
     log_images_every_nth_val: int = 1
     additional_args: dict[str, Any] = field(default_factory=dict)
     # placeholder attributes to be set later
+    # add gradient clipping
+    gradient_clip_val: float = 0.0
+    gradient_clip_algorithm: str ="norm"
     
     
 @dataclass

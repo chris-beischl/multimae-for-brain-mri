@@ -32,7 +32,9 @@ def train(cfg, train_loader, val_loader):
         "check_val_every_n_epoch": cfg.training.monitoring.frequency,
         "accumulate_grad_batches": cfg.training.grad_acc_steps,
         "callbacks": [],
-        "num_sanity_val_steps": 0
+        "num_sanity_val_steps": 0, 
+        "gradient_clip_val": cfg.training.gradient_clip_val,
+        "gradient_clip_algorithm": cfg.training.gradient_clip_algorithm,
         ##"logger": False # just write on csv (maybe improve later & do with wandb)
     }
     if cfg.general.log_wandb:
@@ -50,7 +52,7 @@ def train(cfg, train_loader, val_loader):
         #     ckpt_name = f"best_model.ckpt"
         # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
         
-        base.load_model_checkpoints(cfg.model.pretrain_path)
+        base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
         # base = MultiMAETrainer.load_from_checkpoint(
         #     cfg.model.pretrain_path,
         #     # cfg=cfg
