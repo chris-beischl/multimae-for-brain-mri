@@ -3,7 +3,7 @@ hydra-core==1.3.2
 matplotlib==3.7.3
 monai==1.3.0
 monai_weekly==1.3.dev2336 # idk which monai, pipreqs imported both
-numpy==2.1.2
+numpy==1.26.4
 omegaconf==2.3.0
 pandas==1.5.3
 pytorch_lightning==1.8.6 # this is VERY important
