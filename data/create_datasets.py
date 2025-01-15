@@ -178,6 +178,10 @@ def get_datasets(cfg, ):
     for name, options in cfg.transforms.get("norm", {}).items(): 
         norm_transform_list.append(getattr(transforms, name)(**options))
      
+    shape_transform_list = []
+    for name, options in cfg.transforms.get("shape", {}).items():
+        shape_transform_list.append(getattr(transforms, name)(**options))
+     
     # if no normalization is given, default to NormalizeIntensityd
     if not norm_transform_list: 
         print(f"norm_transformation: defaulting to NormalizeIntensityd")
@@ -217,45 +221,71 @@ def get_datasets(cfg, ):
     else: 
         combined_seg_transforms = []
         
-    default_transforms = [
+    # default_transforms = [
+    #     transforms.LoadImaged(keys=["images","seg","seg_aurora","synthseg","synthseg_coarse"],image_only=False,ensure_channel_first=True,allow_missing_keys=True),
+    #     # do label mapping and unite under "seg" key
+    #     # transforms.Compose([
+    #     transforms.MapLabelValued(keys="seg",orig_labels=[0,1,2,4],target_labels=[0,1,2,3],allow_missing_keys=True),
+    #     transforms.MapLabelValued(keys="seg_aurora",orig_labels=[0,1,2],target_labels=[0,2,3],allow_missing_keys=True),
+    #     transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
+    #     # ]),
+    #     # transforms.Orientationd(keys=keys, axcodes="RAS"),
+    #     *orientation_transform,
+    #     # *norm_transform_list,
+    #     # transforms.ScaleIntensityRangePercentilesd(
+    #     #     keys="images",
+    #     #     lower=0.1,
+    #     #     upper=99.9,
+    #     #     b_min=0,
+    #     #     b_max=1,
+    #     #     clip=True,
+    #     #     relative=False,
+    #     #     channel_wise=True,
+    #     # ),
+    #     # transforms.NormalizeIntensityd(keys="images", channel_wise=True, nonzero=True), 
+    #     transforms.EnsureTyped(keys=keys,dtype=np.float32),
+    #     transforms.ToTensord(keys=keys),
+    #     *combined_seg_transforms,
+    #     # transforms.Compose([
+    #     *norm_transform_list,
+    #     transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
+    #     transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
+    #     transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
+    #     # ])
+    # ]
+    
+    loading_transforms = [
         transforms.LoadImaged(keys=["images","seg","seg_aurora","synthseg","synthseg_coarse"],image_only=False,ensure_channel_first=True,allow_missing_keys=True),
         # do label mapping and unite under "seg" key
-        # transforms.Compose([
         transforms.MapLabelValued(keys="seg",orig_labels=[0,1,2,4],target_labels=[0,1,2,3],allow_missing_keys=True),
         transforms.MapLabelValued(keys="seg_aurora",orig_labels=[0,1,2],target_labels=[0,2,3],allow_missing_keys=True),
         transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
-        # ]),
-        # transforms.Orientationd(keys=keys, axcodes="RAS"),
         *orientation_transform,
-        # *norm_transform_list,
-        # transforms.ScaleIntensityRangePercentilesd(
-        #     keys="images",
-        #     lower=0.1,
-        #     upper=99.9,
-        #     b_min=0,
-        #     b_max=1,
-        #     clip=True,
-        #     relative=False,
-        #     channel_wise=True,
-        # ),
-        # transforms.NormalizeIntensityd(keys="images", channel_wise=True, nonzero=True), 
         transforms.EnsureTyped(keys=keys,dtype=np.float32),
         transforms.ToTensord(keys=keys),
         *combined_seg_transforms,
-        # transforms.Compose([
-        *norm_transform_list,
+    ]
+    
+    cleanup_transforms = [
         transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
         transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
         transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
-        # ])
     ]
 
+    # train_transforms = transforms.Compose(
+    #     [*default_transforms[:-4], *train_transform_list, *default_transforms[-4:]]
+    #     # [*default_transforms[:-3], *train_transform_list, *default_transforms[-3:]]
+    # ) 
+    # test_transforms = transforms.Compose(
+    #     [*default_transforms[:-4], *test_transform_list, *default_transforms[-4:]]
+    # )
+
     train_transforms = transforms.Compose(
-        [*default_transforms[:-4], *train_transform_list, *default_transforms[-4:]]
-        # [*default_transforms[:-3], *train_transform_list, *default_transforms[-3:]]
-    ) 
+        [*loading_transforms, *shape_transform_list, *norm_transform_list, *train_transform_list, *cleanup_transforms]
+    )
+    
     test_transforms = transforms.Compose(
-        [*default_transforms[:-4], *test_transform_list, *default_transforms[-4:]]
+        [*loading_transforms, *shape_transform_list, *norm_transform_list, *test_transform_list, *cleanup_transforms]
     )
 
     return (train_data, val_data), (test_data, None), train_transforms, test_transforms
