@@ -133,6 +133,11 @@ class MultiMAETrainer(BaseTrainer):
         distances,
         task_ranges,
         reconstructed_patches) = outputs
+        
+        # selected_patches = outputs['selected_patches']
+        # masked_patches = outputs['masked_patches']
+        # perm_indices = outputs['perm_indices']
+        # reconstructed_patches = outputs['reconstructed_patches']
 
         preds_targets = []
         preds_seg = None
@@ -191,6 +196,7 @@ class MultiMAETrainer(BaseTrainer):
     def validation_step(self, batch: dict, batch_idx: int) -> dict:
         outputs = self.model(batch, return_as_image=True) # val metrics are calculated in image space
         reconstructed = outputs[-1]
+        # reconstructed = outputs['reconstructed_patches']
 
         pairs = []
         for task, pred in reconstructed.items():
@@ -205,7 +211,9 @@ class MultiMAETrainer(BaseTrainer):
         
         if batch_idx == self.random_batch_idx:
                 # outputs[0] is image with selected patches & zeros for masked 
-                return outputs[0],reconstructed
+                # selected_with_masked = outputs['selected_patches']
+                selected_with_masked = outputs[0]
+                return selected_with_masked, reconstructed
 
     def validation_epoch_end(self, outputs) -> None:
         # log here on one gpu only
@@ -219,6 +227,7 @@ class MultiMAETrainer(BaseTrainer):
 
     def test_step(self, batch: dict, batch_idx: int) -> dict:
         outputs = self.model(batch, return_as_image=True) # calculate val metrics in image space
+        # reconstructed = outputs['reconstructed_patches']
         reconstructed = outputs[-1]
 
         for task, pred in reconstructed.items():
@@ -234,7 +243,9 @@ class MultiMAETrainer(BaseTrainer):
         if batch_idx == self.random_batch_idx:
             # outputs[0] is image with selected patches & zeros for masked 
             # testing always on one gpu so we can visualize here
-            fig = MultiMAETrainer.visualize_reconstructions(outputs[0],reconstructed, self.random_idx, self.model.img_size, self.model.patch_size)
+            # selected_with_masked = outputs['selected_patches']
+            selected_with_masked = outputs[-1]
+            fig = MultiMAETrainer.visualize_reconstructions(selected_with_masked, reconstructed, self.random_idx, self.model.img_size, self.model.patch_size)
             if self.logger:
                 self.logger.log_image(key="reconstructions", images=[fig])
 

@@ -852,6 +852,8 @@ class MultiMAE3D(torch.nn.Module):
         mask_ratio: float = None,
         permutations: Dict[str, torch.Tensor] = None,
         return_as_image: bool = False,
+        # return_as_dict: bool = True,
+        return_as_dict: bool = False,
     ):
         # 1. Patchify input for each task
         # 2. Mask patches for each task (store perm and mask for each task)
@@ -988,18 +990,31 @@ class MultiMAE3D(torch.nn.Module):
 
             reconstructed_patches[task] = output_patches
 
-
-        return (
-            selected_patches,
-            masked_patches,
-            perm_indices,
-            tokens,
-            encoder_tokens,
-            pred_distances if self.num_drloc_pairs > 0 else None,
-            distances if self.num_drloc_pairs > 0 else None,
-            task_ranges,
-            reconstructed_patches,
-        )
+        if return_as_dict:
+            return_dict = {
+                'selected_patches': selected_patches,
+                'masked_patches': masked_patches,
+                'perm_indices': perm_indices,
+                'tokens': tokens,
+                'encoder_tokens': encoder_tokens,
+                'pred_distances': pred_distances if self.num_drloc_pairs > 0 else None,
+                'distances': distances if self.num_drloc_pairs > 0 else None,
+                'task_ranges': task_ranges,
+                'reconstructed_patches': reconstructed_patches,
+            }
+            return return_dict
+        else: 
+            return (
+                selected_patches,
+                masked_patches,
+                perm_indices,
+                tokens,
+                encoder_tokens,
+                pred_distances if self.num_drloc_pairs > 0 else None,
+                distances if self.num_drloc_pairs > 0 else None,
+                task_ranges,
+                reconstructed_patches,
+            )
 
 
 # =============================================================================
