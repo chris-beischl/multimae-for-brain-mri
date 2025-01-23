@@ -29,6 +29,7 @@ class CombinedLoss(nn.Module):
     def forward(self, inputs):
         # inputs = list(inputs)
         loss_vals = []
+        # print(inputs)
         total_loss = tensor(0, dtype=float32) #.to(inputs[0][0].device)
         for i, loss_fn in enumerate(self.loss_instances):
             loss_input = inputs[0] if self.repeat_inputs else inputs[i]

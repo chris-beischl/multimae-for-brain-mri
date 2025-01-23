@@ -101,7 +101,7 @@ def wandblogger(cfg, log_path):
         # version="",
         log_model=False,
         # group=cfg.name,  # + f"-fold-{fold}" if fold is not None else cfg.name
-        # entity="brats-mets-deepradonc",
+        entity="aim-christian-beischl",
         config=dict(cfg),
         id=cfg.general.run_id,
     )

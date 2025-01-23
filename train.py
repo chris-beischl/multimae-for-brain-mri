@@ -1,13 +1,19 @@
+print("start importing...")
+
 import hydra
 import wandb
 from math import ceil
 from pathlib import Path   
+import torch
 from pytorch_lightning.trainer import Trainer
 from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
 
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
 from util import init_experiment, wandblogger, MultiMAETrainer
+from util.multimae_checkpoint import MultiMAECheckpoint
+
+print("finished importing.") 
 
 load_config_store()
 
@@ -18,6 +24,7 @@ def train(cfg, train_loader, val_loader):
     trainer_opts = {
         "max_epochs": cfg.training.num_epochs,
         # "log_every_n_steps": ceil(len(train_loader) / max(1,cfg.general.gpus)),
+        "log_every_n_steps": 1,
         "logger": False,
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
         "devices": cfg.general.gpus  if cfg.general.gpus else None, 
@@ -25,7 +32,10 @@ def train(cfg, train_loader, val_loader):
         "check_val_every_n_epoch": cfg.training.monitoring.frequency,
         "accumulate_grad_batches": cfg.training.grad_acc_steps,
         "callbacks": [],
-        "num_sanity_val_steps": 0
+        "num_sanity_val_steps": 0, 
+        "gradient_clip_val": cfg.training.gradient_clip_val,
+        "gradient_clip_algorithm": cfg.training.gradient_clip_algorithm,
+        "profiler": cfg.training.profiler,
         ##"logger": False # just write on csv (maybe improve later & do with wandb)
     }
     if cfg.general.log_wandb:
@@ -42,10 +52,13 @@ def train(cfg, train_loader, val_loader):
         # else:
         #     ckpt_name = f"best_model.ckpt"
         # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
-        base = MultiMAETrainer.load_from_checkpoint(
-            cfg.model.pretrain_path,
-            cfg=cfg
-        )
+        
+        # base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
+        base.better_load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
+        # base = MultiMAETrainer.load_from_checkpoint(
+        #     cfg.model.pretrain_path,
+        #     # cfg=cfg
+        # )
 
     log_path = cfg.general.log_pth
     trainer_opts["callbacks"].extend(
@@ -65,6 +78,21 @@ def train(cfg, train_loader, val_loader):
                 every_n_epochs=cfg.training.ckpt_frequency,
                 save_top_k=-1,
             ),
+            # MultiMAECheckpoint(
+            #     dirpath=log_path / "checkpoints",
+            #     checkpoint_name=f"best_model",
+            #     save_top_k=1,
+            #     verbose=True,
+            #     monitor=cfg.training.monitoring.monitor,
+            #     mode="max" if "loss" not in cfg.training.monitoring.monitor else "min",
+            # ),
+            # MultiMAECheckpoint(
+            #     dirpath=log_path / "checkpoints",
+            #     checkpoint_name="{epoch}",
+            #     verbose=True,
+            #     every_n_epochs=cfg.training.ckpt_frequency,
+            #     save_top_k=-1,
+            # ),
             *([LearningRateMonitor(logging_interval="epoch")] if cfg.general.log_wandb else []),
         ]
     )
@@ -76,6 +104,12 @@ def train(cfg, train_loader, val_loader):
 def main(cfg: Config) -> None:
 
     cfg = init_experiment(cfg)
+    
+    print(cfg)
+    print(f"Has CUDA: {torch.cuda.is_available()}")
+    
+    torch.multiprocessing.set_sharing_strategy('file_system') 
+    
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(cfg)
     train_loader, val_loader, _ = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
     

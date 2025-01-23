@@ -1,69 +1,148 @@
 import json
 from pathlib import Path
+
 # from typing import List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
+
 # from math import ceil
-from sklearn.model_selection import train_test_split #, KFold, StratifiedKFold
+from sklearn.model_selection import train_test_split  # , KFold, StratifiedKFold
 from monai.data import Dataset, PersistentDataset, CacheDataset, list_data_collate
+from monai.transforms import Transform
 from monai.data.utils import no_collation
 import monai.transforms as transforms
 from torch.utils.data import DataLoader
-from torch import tensor, zeros
+from torch import tensor, zeros, load as torch_load, from_numpy as torch_from_numpy
+import os
+
 # from pytorch_lightning.trainer.supporters import CombinedLoader
 
 bratsmets_sequence_mapper = {
-    'fla': 't2f',
-    't1': 't1n',
-    't1c': 't1c',
-    't2': 't2w',
+    "fla": "t2f",
+    "t1": "t1n",
+    "t1c": "t1c",
+    "t2": "t2w",
 }
+
 
 def get_patient_dict(path: str, cfg, df, label_key="disease"):
     # disease_book = ["glioma", "meningioma", "metastasis"]
     patient = Path(path)
     parts = patient.parts
     dataset = parts[-3]
-    patient_id =  parts[-2] 
+    patient_id = parts[-2]
     images = []
     for seq_name in cfg.datasets.sequences_to_use:
-        if seq_name != "seg":
+        if seq_name not in ["seg", "synthseg", "synthseg_coarse"]:
             try:
-                imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
+                imgs = list(
+                    filter(
+                        lambda x: not x.parts[-1].startswith("."),
+                        list(patient.glob(f"*{seq_name}.nii.gz")),
+                    )
+                )
                 if len(imgs) > 1:
-                    imgs = list(filter(lambda x: "sri" in str(x),imgs))
+                    imgs = list(filter(lambda x: "sri" in str(x), imgs))
                 images.append(str(imgs[0]))
             except:
                 try:
                     seq_name = bratsmets_sequence_mapper[seq_name]
-                    imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
+                    imgs = list(
+                        filter(
+                            lambda x: not x.parts[-1].startswith("."),
+                            list(patient.glob(f"*{seq_name}.nii.gz")),
+                        )
+                    )
                     if len(imgs) > 1:
-                        imgs = list(filter(lambda x: "sri" in str(x),imgs))
+                        imgs = list(filter(lambda x: "sri" in str(x), imgs))
                     images.append(str(imgs[0]))
                 except:
                     if seq_name == "fla" or seq_name == "t2f":
                         seq_name = "flair"
-                    imgs = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*{seq_name}.nii.gz"))))
+                    imgs = list(
+                        filter(
+                            lambda x: not x.parts[-1].startswith("."),
+                            list(patient.glob(f"*{seq_name}.nii.gz")),
+                        )
+                    )
                     if len(imgs) > 1:
-                        imgs = list(filter(lambda x: "sri" in str(x),imgs))
+                        imgs = list(filter(lambda x: "sri" in str(x), imgs))
                     images.append(str(imgs[0]))
-                
+
     # images = [
     #     str(list(patient.glob(f"*{seq_name}.nii.gz"))[0])
     #     for seq_name in cfg.datasets.sequences_to_use
     #     if seq_name != "seg"
     # ]
     patient_dict = {"dataset": dataset, "patient_id": patient_id, "images": images}
-    if 'seg' in cfg.datasets.sequences_to_use:
-        seg = list(filter(lambda x: not x.parts[-1].startswith("."),list(patient.glob(f"*seg*"))))
-        if len(seg) > 1:
-            seg = list(filter(lambda x: "sri" in str(x),seg))
-        seg = seg[0]
-        if "aurora" in path.lower():
-            patient_dict["seg_aurora"] = str(seg)
+    if "seg" in cfg.datasets.sequences_to_use:
+        if "seg_type" not in cfg.datasets or cfg.datasets.seg_type == "seg":
+            seg = list(
+                filter(
+                    lambda x: not x.parts[-1].startswith(".")
+                    and ("synthseg" not in str(x)),
+                    list(patient.glob(f"*seg*")),
+                )
+            )
+            if len(seg) > 1:
+                imgs = list(filter(lambda x: "sri" in str(x), seg))
+            seg = seg[0]
+            if "aurora" in path.lower():
+                patient_dict["seg_aurora"] = str(seg)
+            else:
+                patient_dict["seg"] = str(seg)
+        elif cfg.datasets.seg_type == "synthseg_coarse":
+            seg = list(
+                filter(
+                    lambda x: not x.parts[-1].startswith(".") and ("coarse" in str(x)),
+                    list(patient.glob(f"*synthseg*")),
+                )
+            )
+            patient_dict["seg"] = str(seg[0])
+        elif cfg.datasets.seg_type == "snythseg":
+            seg = list(
+                filter(
+                    lambda x: not x.parts[-1].startswith(".")
+                    and ("coarse" not in str(x)),
+                    list(patient.glob(f"*synthseg*")),
+                )
+            )
+            patient_dict["seg"] = str(seg[0])
         else:
-            patient_dict["seg"] = str(seg)
-    
+            raise ValueError(f"Unknown synthseg_type: {cfg.datasets.synthseg_type}")
+
+    # handle synthseg input:
+    # print(f"get_patient_dict: Combined segmentation: {cfg.datasets.combined_seg}")
+    if cfg.datasets.combined_seg:
+        # print(f"get_patient_dict: Combined segmentation: {cfg.datasets.combined_seg}")
+        # combined_seg_key: str = "synthseg_coarse":
+        if cfg.datasets.combined_seg_key == "synthseg":
+            # print("handling synthseg")
+            synthseg = list(
+                filter(
+                    lambda x: not x.parts[-1].startswith(".")
+                    and ("coarse" not in str(x)),
+                    list(patient.glob(f"*synthseg*")),
+                )
+            )
+            if len(synthseg) > 1:
+                imgs = list(filter(lambda x: "sri" in str(x), synthseg))
+            synthseg = synthseg[0]
+            patient_dict["synthseg"] = str(synthseg)
+        elif cfg.datasets.combined_seg_key == "synthseg_coarse":
+            # print("handling synthseg_coarse")
+            synthseg_coarse = list(
+                filter(
+                    lambda x: not x.parts[-1].startswith(".") and ("coarse" in str(x)),
+                    list(patient.glob(f"*synthseg*")),
+                )
+            )
+            # print(f"synthseg_coarse: {synthseg_coarse}")
+            if len(synthseg_coarse) > 1:
+                imgs = list(filter(lambda x: "sri" in str(x), synthseg_coarse))
+            synthseg_coarse = synthseg_coarse[0]
+            patient_dict["synthseg_coarse"] = str(synthseg_coarse)
+
     # some patients need to be skipped according to df
     try:
         label = df.loc[patient_id][label_key]
@@ -71,23 +150,30 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
         # patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
     except KeyError:
         # try aurora naming convention
-        patient_id = parts[-1] + "_" + parts[-2] 
+        patient_id = parts[-1] + "_" + parts[-2]
         patient_dict["patient_id"] = patient_id
         label = df.loc[patient_id][label_key]
         # labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
         # patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
-        
     return patient_dict
 
-def get_datasets(cfg):
+
+def get_datasets(
+    cfg,
+):
     """
     Assuming folder structure:
 
     data_path / CTs
     """
+
+    if cfg.datasets.preprocessed_dataset:
+        return get_preprocessed_datasets(cfg)
+
     print("Creating datasets...")
 
     train_paths = cfg.datasets.train_paths_json.expanduser().resolve()
+    print(f"Train paths: {train_paths}")
     with open(train_paths, "r") as f:
         train_patients = json.load(f)
     val_paths = cfg.datasets.val_paths_json.expanduser().resolve()
@@ -96,7 +182,7 @@ def get_datasets(cfg):
     test_paths = cfg.datasets.test_paths_json.expanduser().resolve()
     with open(test_paths, "r") as f:
         test_patients = json.load(f)
-    
+
     #
     # labels
     df = pd.read_csv(cfg.datasets.label_csv.expanduser().resolve())
@@ -111,95 +197,320 @@ def get_datasets(cfg):
     train_data = []
     train_labels = []
     for patient in train_patients:
-        try: 
-            patient_dict = get_patient_dict(patient, cfg, df )
+        try:
+            patient_dict = get_patient_dict(patient, cfg, df)
         except Exception as e:
             continue
         train_data.append(patient_dict)
 
     val_data = []
     for patient in val_patients:
-        try: 
-            patient_dict = get_patient_dict(patient, cfg, df )
+        try:
+            patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
         val_data.append(patient_dict)
-    
+
     test_data = []
     for patient in test_patients:
-        try: 
-            patient_dict = get_patient_dict(patient, cfg, df )
+        try:
+            patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
         test_data.append(patient_dict)
 
+    # Read transforms from config that are applied during training and validation
+    train_transform_list = []
+    for name, options in cfg.transforms.train.items():
+        print(name, options)
+        train_transform_list.append(getattr(transforms, name)(**options))
+
+    # Read transforms from config that are applied during testing
+    test_transform_list = []
+    for name, options in cfg.transforms.test.items():
+        test_transform_list.append(
+            getattr(transforms, name)(**options)
+        )  # empty if no test transforms given
+
+    # Read normalization transforms from config
+    norm_transform_list = []
+    for name, options in cfg.transforms.get("norm", {}).items():
+        norm_transform_list.append(getattr(transforms, name)(**options))
+
+    # Read shape transforms from config that are applied at the beginning of 
+    # the pipeline to all datasets 
+    shape_transform_list = []
+    for name, options in cfg.transforms.get("shape", {}).items():
+        shape_transform_list.append(getattr(transforms, name)(**options))
+
+    # if no normalization is given, default to NormalizeIntensityd
+    # Unsure if this is a good idea! 
+    if not norm_transform_list:
+        print(f"norm_transformation: defaulting to NormalizeIntensityd")
+        norm_transform_list = [
+            transforms.NormalizeIntensityd(
+                keys="images", channel_wise=True, nonzero=True
+            )
+        ]
+    print(f"norm_transform_list: {norm_transform_list}")
+
+    # Define transforms
+    # keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
+    # modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
+    keys = ["images"]
+    if "seg" in cfg.datasets.sequences_to_use:
+        keys.append("seg")
+    if cfg.datasets.combined_seg:
+        keys.append(cfg.datasets.combined_seg_key)
+    # if "synthseg" in cfg.datasets.sequences_to_use:
+    #     keys.append("synthseg")
+    # if "synthseg_coarse" in cfg.datasets.sequences_to_use:
+    #     keys.append("synthseg_coarse")
+    modalities = [
+        x
+        for x in cfg.datasets.sequences_to_use
+        if x not in ["seg", "synthseg", "synthseg_coarse"]
+    ]
+
+    print("modalities: ", modalities)
+
+    # If orientation transform is used
+    # Is made optional since during testing it did not influence the performance and takes a lot of time
+    if cfg.datasets.use_orientation_transform:
+        orientation_transform = [transforms.Orientationd(keys=keys, axcodes="RAS")]
+    else:
+        orientation_transform = []
+
+    # If combined segmentation is used (i.e. original segmentation + synthseg)
+    if cfg.datasets.combined_seg:
+        print(f"Combined segmentation: {cfg.datasets.combined_seg}")
+        print(f"Combining segmentation maps under key: {cfg.datasets.combined_seg_key}")
+        seg_key = cfg.datasets.combined_seg_key
+        seg_shift = cfg.datasets.combined_seg_shift
+        combined_seg_transforms = [
+            CombineSegmentation(
+                keys=["seg", seg_key],
+                a_key=seg_key,
+                b_key="seg",
+                result_key="seg",
+                b_key_shift=seg_shift,
+            ),
+            transforms.DeleteItemsd(keys=[seg_key]),
+        ]
+    else:
+        combined_seg_transforms = []
+
+    # preparing the transformations that are used on the segmentation maps
+    # only necessary if standard segmenation maps are used, transforms are
+    # implicitly applied to synthseg
+    if "seg_type" not in cfg.datasets or cfg.datasets.seg_type == "seg":
+        seg_transforms = [
+            transforms.MapLabelValued(
+                keys="seg",
+                orig_labels=[0, 1, 2, 4],
+                target_labels=[0, 1, 2, 3],
+                allow_missing_keys=True,
+            ),
+            transforms.MapLabelValued(
+                keys="seg_aurora",
+                orig_labels=[0, 1, 2],
+                target_labels=[0, 2, 3],
+                allow_missing_keys=True,
+            ),
+            transforms.Lambda(
+                func=lambda data: {k.replace("_aurora", ""): v for k, v in data.items()}
+            ),
+        ]
+    else:
+        seg_transforms = []
+
+    # Compose the data loading transforms
+    loading_transforms = [
+        transforms.LoadImaged(
+            keys=["images", "seg", "seg_aurora", "synthseg", "synthseg_coarse"],
+            image_only=False,
+            ensure_channel_first=True,
+            allow_missing_keys=True,
+        ),
+        *seg_transforms,
+        *orientation_transform,
+        transforms.EnsureTyped(keys=keys, dtype=np.float32),
+        transforms.ToTensord(keys=keys),
+        *combined_seg_transforms,
+    ]
+
+    # Transformations applied at the end of the pipeline
+    cleanup_transforms = [
+        transforms.SplitDimd(
+            keys="images", output_postfixes=modalities, dim=0, update_meta=True
+        ),
+        transforms.DeleteItemsd(keys=["images", "images_meta_dict"]),
+        transforms.Lambda(
+            func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
+        ),
+    ]
+
+    # Compose the transforms applied during training and validation 
+    train_transforms = transforms.Compose(
+        [
+            *loading_transforms,
+            *shape_transform_list,
+            *norm_transform_list,
+            *train_transform_list,
+            *cleanup_transforms,
+        ]
+    )
+
+    # Compose the transforms applied during testing
+    test_transforms = transforms.Compose(
+        [
+            *loading_transforms,
+            *shape_transform_list,
+            *norm_transform_list,
+            *test_transform_list,
+            *cleanup_transforms,
+        ]
+    )
+
+    return (train_data, val_data), (test_data, None), train_transforms, test_transforms
+
+
+class CombineSegmentation(transforms.MapTransform):
+    def __init__(self, keys, a_key, b_key, result_key, b_key_shift=100):
+        super().__init__(keys)
+        self.a_key = a_key
+        self.b_key = b_key
+        self.result_key = result_key
+        self.b_key_shift = b_key_shift
+
+    def __call__(self, data):
+        a = data[self.a_key]
+        b = data[self.b_key]
+        b[b != 0] += self.b_key_shift
+        b[b == 0] += a[b == 0]
+        data[self.result_key] = b
+        return data
+
+
+class LoadPreprocessedData(Transform):
+    def __init__(self):
+        super(LoadPreprocessedData, self).__init__()
+
+    def __call__(self, data):
+        data_path = Path(data)
+        # print(data_path)
+
+        data_dict = torch_load(data_path.joinpath("misc.pt"))
+
+        # Load tensor data:
+        for file in os.listdir(data_path):
+            file_path = data_path.joinpath(file)
+            if file_path.suffix == ".npy":
+                data_dict[file_path.stem] = torch_from_numpy(
+                    np.load(file_path, mmap_mode="r")
+                )
+        return data_dict
+
+
+def get_preprocessed_datasets(
+    cfg,
+):
+    print("Loading preprocessed datasets...")
+
+    train_paths = cfg.datasets.train_paths_json.expanduser().resolve()
+    with open(train_paths, "r") as f:
+        train_data = json.load(f)
+    val_paths = cfg.datasets.val_paths_json.expanduser().resolve()
+    with open(val_paths, "r") as f:
+        val_data = json.load(f)
+    test_paths = cfg.datasets.test_paths_json.expanduser().resolve()
+    with open(test_paths, "r") as f:
+        test_data = json.load(f)
 
     # Read transforms
     train_transform_list = []
-    for name, options in cfg.transforms.train.items():    
+    for name, options in cfg.transforms.train.items():
+        print(name, options)
         train_transform_list.append(getattr(transforms, name)(**options))
 
     test_transform_list = []
     for name, options in cfg.transforms.test.items():
-        test_transform_list.append(getattr(transforms, name)(**options))  # empty if no test transforms given
+        test_transform_list.append(
+            getattr(transforms, name)(**options)
+        )  # empty if no test transforms given
 
     # Define transforms
-    keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
-    modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
-    default_transforms = [
-        transforms.LoadImaged(keys=["images","seg","seg_aurora"],image_only=False,ensure_channel_first=True,allow_missing_keys=True),
-        # do label mapping and unite under "seg" key
-        transforms.Compose([
-            transforms.MapLabelValued(keys="seg",orig_labels=[0,1,2,4],target_labels=[0,1,2,3],allow_missing_keys=True),
-            transforms.MapLabelValued(keys="seg_aurora",orig_labels=[0,1,2],target_labels=[0,2,3],allow_missing_keys=True),
-            transforms.Lambda(func=lambda data: {k.replace("_aurora",""):v for k,v in data.items()}),
-        ]),
-        transforms.Orientationd(keys=keys, axcodes="RAS"),
-        transforms.ScaleIntensityRangePercentilesd(
-            keys="images",
-            lower=0.1,
-            upper=99.9,
-            b_min=0,
-            b_max=1,
-            clip=True,
-            relative=False,
-            channel_wise=True,
-        ),
-        transforms.EnsureTyped(keys=keys,dtype=np.float32),
-        transforms.ToTensord(keys=keys),
-        transforms.Compose([
-            transforms.SplitDimd(keys="images",output_postfixes=modalities,dim=0,update_meta=True),
-            transforms.DeleteItemsd(keys=["images","images_meta_dict"]),
-            transforms.Lambda(func=lambda data: {k.replace("images_",""):v for k,v in data.items()}),
-        ])
+    # keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]
+    # modalities = [x for x in cfg.datasets.sequences_to_use if x != "seg"]
+    keys = ["images"]
+    if "seg" in cfg.datasets.sequences_to_use:
+        keys.append("seg")
+    if "synthseg" in cfg.datasets.sequences_to_use:
+        keys.append("synthseg")
+    if "synthseg_coarse" in cfg.datasets.sequences_to_use:
+        keys.append("synthseg_coarse")
+    modalities = [
+        x
+        for x in cfg.datasets.sequences_to_use
+        if x not in ["seg", "synthseg", "synthseg_coarse"]
     ]
 
-    train_transforms = transforms.Compose(
-        [*default_transforms[:-1], *train_transform_list, default_transforms[-1]]
-    ) 
-    test_transforms = transforms.Compose(
-        [*default_transforms[:-1], *test_transform_list, default_transforms[-1]]
-    )
+    print("modalities: ", modalities)
+
+    mmap_transform = LoadPreprocessedData()
+
+    default_transforms = [
+        transforms.SplitDimd(
+            keys="images", output_postfixes=modalities, dim=0, update_meta=True
+        ),
+        transforms.DeleteItemsd(keys=["images", "images_meta_dict"]),
+        transforms.Lambda(
+            func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
+        ),
+        # ])
+    ]
+
+    if train_transform_list:
+        train_transforms = transforms.Compose(
+            [mmap_transform, *train_transform_list, *default_transforms]
+        )
+    else:
+        train_transforms = transforms.Compose([mmap_transform])
+
+    if test_transform_list:
+        test_transforms = transforms.Compose(
+            [mmap_transform, *test_transform_list, *default_transforms]
+        )
+    else:
+        test_transforms = transforms.Compose([mmap_transform])
+
+    # train_transforms = transforms.Compose(
+    #     [mmap_transform, *train_transform_list, *default_transforms]
+    # )
+    # test_transforms = transforms.Compose(
+    #     [mmap_transform, *test_transform_list, *default_transforms]
+    # )
 
     return (train_data, val_data), (test_data, None), train_transforms, test_transforms
+
 
 def read_splits(train_data, splits):
     train_split = []
     # train_events = []
     val_split = []
     for patient in train_data:
-            if patient["patient_id"] in splits["train"]:
-                train_split.append(patient)
-                # train_events.append(patient["labels"][0])
-            elif patient["patient_id"] in splits["val"]:
-                val_split.append(patient)
-            else:
-                continue 
-    return (train_split, val_split) 
+        if patient["patient_id"] in splits["train"]:
+            train_split.append(patient)
+            # train_events.append(patient["labels"][0])
+        elif patient["patient_id"] in splits["val"]:
+            val_split.append(patient)
+        else:
+            continue
+    return (train_split, val_split)
 
 
 def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_transforms):
-    
+
     train_data, val_data = train_val_split
     test_data, _ = test_data
 
@@ -228,11 +539,29 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
     elif cfg.datasets.cached_dataset:
         print(f"Using cached dataset")
         cache_train = float(cfg.general.train)
-        train_dataset = CacheDataset(data=train_data, transform=train_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers)
-        val_dataset = CacheDataset(data=val_data, transform=test_transforms, cache_rate=cache_train, num_workers=cfg.loader.num_workers)
+        print(f"Train cache rate: {cache_train}")
+        train_dataset = CacheDataset(
+            data=train_data,
+            transform=train_transforms,
+            cache_rate=cache_train,
+            num_workers=cfg.loader.num_workers,
+            progress=True,
+        )
+        val_dataset = CacheDataset(
+            data=val_data,
+            transform=test_transforms,
+            cache_rate=cache_train,
+            num_workers=cfg.loader.num_workers,
+            progress=True,
+        )
         # maybe no need to keep test in cache during training
         cache_test = float(not cfg.general.train)
-        test_dataset = CacheDataset(data=test_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)
+        test_dataset = CacheDataset(
+            data=test_data,
+            transform=test_transforms,
+            cache_rate=cache_test,
+            num_workers=cfg.loader.num_workers,
+        )
         # lookup_dataset = CacheDataset(data=lookup_data, transform=test_transforms, cache_rate=cache_test, num_workers=cfg.loader.num_workers)
     else:
         train_dataset = Dataset(data=train_data, transform=train_transforms)
@@ -272,7 +601,6 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
     #     collate_fn=list_data_collate,
     #     shuffle=cfg.loader.shuffle.test,
     # )
-
 
     print("#" * 45 + " DataLoaders created " + "#" * 45)
     print(
