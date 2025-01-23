@@ -56,6 +56,7 @@ class DataConfig:
     preprocessed_dataset: bool = False
     use_orientation_transform: bool = True
     sequences_to_use: List[str] = field(default_factory=lambda: ["t1", "t1c","t2", "fla", "seg"])
+    seg_type: str = "seg"
     combined_seg: bool = False
     combined_seg_key: str = "synthseg_coarse"
     combined_seg_shift: int = 60
@@ -113,11 +114,13 @@ class TrainParamsConfig:
     monitoring: MonitorConfig = field(default_factory=MonitorConfig)
     early_stopping: Optional[dict[str, Any]] = None
     log_images_every_nth_val: int = 1
+    log_metrics_every_nth_val: int = 1  # Los every nth val
     additional_args: dict[str, Any] = field(default_factory=dict)
     # placeholder attributes to be set later
     # add gradient clipping
     gradient_clip_val: float = 0.0
     gradient_clip_algorithm: str ="norm"
+    profiler: Optional[str] = None
     
     
 @dataclass

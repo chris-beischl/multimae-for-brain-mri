@@ -7,10 +7,11 @@ from typing import Union, Dict
 from random import randint
 from einops import rearrange
 from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
+from monai.metrics import PSNRMetric
 from torchmetrics import MeanSquaredError, Dice
 
 from util.trainer_base import BaseTrainer
-from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter
+from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter, calc_patchified_dim
 
 
 class AutoEncoderTrainer(BaseTrainer):
@@ -111,8 +112,11 @@ class MultiMAETrainer(BaseTrainer):
         self.metrics = torch.nn.ModuleDict({
             mod: torch.nn.ModuleDict({
                 "mse": MeanSquaredError(),
-                "ssim": StructuralSimilarityIndexMeasure(),
+                "ssim": StructuralSimilarityIndexMeasure(data_range=(-1.0, 1.0)),
                 "psnr": PeakSignalNoiseRatio(),
+                # "psnr": PeakSignalNoiseRatio(data_range=(-1.0, 1.0)),
+                # "psnr": PSNRMetric(max_val = 1.0)
+                # "my-psnr": MeanSquaredError()
             }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
         })
         if "seg" in self.cfg.datasets.sequences_to_use:
@@ -120,7 +124,7 @@ class MultiMAETrainer(BaseTrainer):
                 "dsc": Dice(
                 num_classes=self.model.output_adapters.seg.out_channels,
                 ignore_index=0
-                )
+                ), 
             })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:
@@ -202,9 +206,12 @@ class MultiMAETrainer(BaseTrainer):
         for task, pred in reconstructed.items():
             pair = (pred, batch[task]) if task != "seg" else (pred, batch[task].int())
             pairs.append(pair)
-            for name, metric in self.metrics[task].items():
-                self.log(f"val/{name}/{task}", metric(*pair), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])    
-    
+
+            if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_metrics_every_nth_val) == 0:
+                for name, metric in self.metrics[task].items():
+                    # print(f"metric: {name}: metric.device: {metric.device}, pair[0].device: {pair[0].device}, pair[1].device: {pair[1].device}")
+                    self.log(f"val/{name}/{task}", metric(*pair), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])    
+        
         total_loss, _ = self.loss(pairs) 
         self.log("loss/val", total_loss,on_step=False, on_epoch=True, sync_dist=True,)
 
@@ -259,12 +266,15 @@ class MultiMAETrainer(BaseTrainer):
         for i,mod in enumerate(outputs):
             ax = axs[i]
             if mod == "seg":
-                outputs[mod] = outputs[mod].argmax(dim=1,keepdim=True)  
+                outputs[mod] = outputs[mod].argmax(dim=1,keepdim=True)
+                cmap = "tab20b"
+            else:
+                cmap = "viridis" 
             input_img = inputs[mod][idx,0,...,inputs[mod].shape[-1]//2].cpu().numpy()
             recon_img = outputs[mod][idx,0,...,outputs[mod].shape[-1]//2].detach().cpu().numpy()
-            ax[0].imshow(input_img)
+            ax[0].imshow(input_img, cmap=cmap)
             ax[0].set_title(mod)
-            ax[1].imshow(recon_img)
+            ax[1].imshow(recon_img, cmap=cmap)
             ax[1].set_title("reconstructed_" + mod)
             for x in ax:
                 x.set_yticklabels([])
@@ -402,3 +412,41 @@ class MultiMAETrainer(BaseTrainer):
         #     )
         # else:
         #     self.model.pos_embed = pos_embed
+
+    def better_load_model_checkpoints(self, checkpoint_path: str, load_input_adapters=None, load_output_adapters=None):
+        
+        map_location = None if torch.cuda.is_available() else torch.device("cpu")
+        
+        state_dict = self.state_dict()
+        model_patchified_dim = self.model.patchified_dim
+        
+        checkpoint = torch.load(checkpoint_path, map_location=map_location)
+        checkpoint_state_dict = checkpoint['state_dict']
+        checkpoint_model_img_size = checkpoint['hyper_parameters']['model']['model_params']['img_size']
+        checkpoint_model_patch_size = checkpoint['hyper_parameters']['model']['model_params']['patch_size']
+        checkpoint_patchified_dim = calc_patchified_dim(checkpoint_model_img_size, checkpoint_model_patch_size)
+        
+        def check_and_interpolate_pos_embed(pos_embed): 
+            if not model_patchified_dim == checkpoint_patchified_dim:
+                pos_embed = interpolate_pos_embed(pos_embed, checkpoint_patchified_dim, model_patchified_dim)
+            return pos_embed
+        
+        exclude_loading = ["pos_embed"]
+        exclude_loading += [] if load_input_adapters is None else ["input_adapters"]
+        exclude_loading += [] if load_output_adapters is None else ["output_adapters"]
+        
+        for key in checkpoint_state_dict.keys(): 
+            if not any([ex in key for ex in exclude_loading]):
+                state_dict[key] = checkpoint_state_dict[key]
+            elif ("input_adapters" in key) and (load_input_adapters is not None):
+                if any([adapter in key for adapter in load_input_adapters]):
+                    state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key]) if "pos_embed" in key else checkpoint_state_dict[key]
+            elif ("output_adapters" in key) and (load_output_adapters is not None):
+                if any([adapter in key for adapter in load_output_adapters]):
+                    state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key]) if "pos_embed" in key else checkpoint_state_dict[key]
+            elif "pos_embed" in key:
+                state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key])
+            else: 
+                raise ValueError(f"Key {key} not found in model state dict") 
+    
+        self.load_state_dict(state_dict)

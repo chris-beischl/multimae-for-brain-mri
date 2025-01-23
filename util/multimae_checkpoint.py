@@ -62,7 +62,26 @@ class MultiMAECheckpoint(ModelCheckpoint):
         
     def _save_checkpoint(self, trainer: "pl.Trainer", checkpoint_path: str) -> None: 
         # save the model 
+
         model : MultiMAETrainer = trainer.model
+        print(type(model))
+        for k, v in model.__dict__.items(): 
+            print(k, type(v))
+        if isinstance(model, pl.overrides.distributed.LightningDistributedModule) or isinstance(model, torch.nn.parallel.distributed.DistributedDataParallel): 
+            print("Model is distributed")
+            model = model.module
+            for k, v in model.__dict__.items(): 
+                print(k, type(v))
+        print(type(model))
+        print(model.__dict__.keys())
+        if isinstance(model, pl.overrides.distributed.LightningDistributedModule): 
+            print("Model is LightningDistributedModule")
+            model = model.model
+            for k, v in model.__dict__.items(): 
+                print(k, type(v))
+        print(type(model))
+        
+        
         model.create_model_checkpoints(checkpoint_path)
         
         self._last_global_step_saved = trainer.global_step

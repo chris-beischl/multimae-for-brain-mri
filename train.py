@@ -35,6 +35,7 @@ def train(cfg, train_loader, val_loader):
         "num_sanity_val_steps": 0, 
         "gradient_clip_val": cfg.training.gradient_clip_val,
         "gradient_clip_algorithm": cfg.training.gradient_clip_algorithm,
+        "profiler": cfg.training.profiler,
         ##"logger": False # just write on csv (maybe improve later & do with wandb)
     }
     if cfg.general.log_wandb:
@@ -52,7 +53,8 @@ def train(cfg, train_loader, val_loader):
         #     ckpt_name = f"best_model.ckpt"
         # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
         
-        base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
+        # base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
+        base.better_load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
         # base = MultiMAETrainer.load_from_checkpoint(
         #     cfg.model.pretrain_path,
         #     # cfg=cfg
@@ -61,36 +63,36 @@ def train(cfg, train_loader, val_loader):
     log_path = cfg.general.log_pth
     trainer_opts["callbacks"].extend(
         [
-            # ModelCheckpoint(
-            #     dirpath=log_path / "checkpoints",
-            #     filename=f"best_model",
-            #     save_top_k=1,
-            #     verbose=True,
-            #     monitor=cfg.training.monitoring.monitor,
-            #     mode="max" if "loss" not in cfg.training.monitoring.monitor else "min",
-            # ),
-            # ModelCheckpoint(
-            #     dirpath=log_path / "checkpoints",
-            #     filename="{epoch}",
-            #     verbose=True,
-            #     every_n_epochs=cfg.training.ckpt_frequency,
-            #     save_top_k=-1,
-            # ),
-            MultiMAECheckpoint(
+            ModelCheckpoint(
                 dirpath=log_path / "checkpoints",
-                checkpoint_name=f"best_model",
+                filename=f"best_model",
                 save_top_k=1,
                 verbose=True,
                 monitor=cfg.training.monitoring.monitor,
                 mode="max" if "loss" not in cfg.training.monitoring.monitor else "min",
             ),
-            MultiMAECheckpoint(
+            ModelCheckpoint(
                 dirpath=log_path / "checkpoints",
-                checkpoint_name="{epoch}",
+                filename="{epoch}",
                 verbose=True,
                 every_n_epochs=cfg.training.ckpt_frequency,
                 save_top_k=-1,
             ),
+            # MultiMAECheckpoint(
+            #     dirpath=log_path / "checkpoints",
+            #     checkpoint_name=f"best_model",
+            #     save_top_k=1,
+            #     verbose=True,
+            #     monitor=cfg.training.monitoring.monitor,
+            #     mode="max" if "loss" not in cfg.training.monitoring.monitor else "min",
+            # ),
+            # MultiMAECheckpoint(
+            #     dirpath=log_path / "checkpoints",
+            #     checkpoint_name="{epoch}",
+            #     verbose=True,
+            #     every_n_epochs=cfg.training.ckpt_frequency,
+            #     save_top_k=-1,
+            # ),
             *([LearningRateMonitor(logging_interval="epoch")] if cfg.general.log_wandb else []),
         ]
     )
