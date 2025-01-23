@@ -40,4 +40,5 @@ datasets/*.py
 datasets/preprocessed/*
 recovered_files/
 *.sh
+!sbatch_train.sh
 *.out
