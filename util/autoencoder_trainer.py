@@ -260,18 +260,23 @@ class MultiMAETrainer(BaseTrainer):
     @staticmethod
     def visualize_reconstructions(inputs:dict, outputs: dict, idx: int, img_size: tuple, patch_size) -> plt.Figure:        
         num_modalities = len(outputs)
-
+        
         fig, axs = plt.subplots(num_modalities, 2, figsize=(15, num_modalities * 5))
 
         for i,mod in enumerate(outputs):
+            
             ax = axs[i]
             if mod == "seg":
                 outputs[mod] = outputs[mod].argmax(dim=1,keepdim=True)
                 cmap = "tab20b"
             else:
                 cmap = "viridis" 
-            input_img = inputs[mod][idx,0,...,inputs[mod].shape[-1]//2].cpu().numpy()
-            recon_img = outputs[mod][idx,0,...,outputs[mod].shape[-1]//2].detach().cpu().numpy()
+                
+            # if the selected batch is the last one, the batch_size might be smaller than the batch_size of the dataloader
+            # to avoid index out of bounds, we use modulo to get the correct index
+            batch_size = inputs[mod].shape[0]
+            input_img = inputs[mod][idx % batch_size,0,...,inputs[mod].shape[-1]//2].cpu().numpy()
+            recon_img = outputs[mod][idx % batch_size,0,...,outputs[mod].shape[-1]//2].detach().cpu().numpy()
             ax[0].imshow(input_img, cmap=cmap)
             ax[0].set_title(mod)
             ax[1].imshow(recon_img, cmap=cmap)
