@@ -73,8 +73,9 @@ def train(cfg, train_loader, val_loader):
             ),
             ModelCheckpoint(
                 dirpath=log_path / "checkpoints",
-                filename="{epoch}",
+                filename="epoch{epoch}",
                 verbose=True,
+                auto_insert_metric_name=False,
                 every_n_epochs=cfg.training.ckpt_frequency,
                 save_top_k=-1,
             ),
