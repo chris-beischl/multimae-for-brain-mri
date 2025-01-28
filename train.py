@@ -60,6 +60,7 @@ def train(cfg, train_loader, val_loader):
         #     # cfg=cfg
         # )
 
+    log_path = cfg.general.log_pth
     model_checkpoints = [
             ModelCheckpoint(
                 dirpath=log_path / "checkpoints",
@@ -79,7 +80,6 @@ def train(cfg, train_loader, val_loader):
             ),
     ]
 
-    log_path = cfg.general.log_pth
     trainer_opts["callbacks"].extend(
         [
             *(model_checkpoints if cfg.general.log_wandb else []),
