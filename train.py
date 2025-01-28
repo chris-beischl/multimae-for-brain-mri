@@ -60,9 +60,7 @@ def train(cfg, train_loader, val_loader):
         #     # cfg=cfg
         # )
 
-    log_path = cfg.general.log_pth
-    trainer_opts["callbacks"].extend(
-        [
+    model_checkpoints = [
             ModelCheckpoint(
                 dirpath=log_path / "checkpoints",
                 filename=f"best_model",
@@ -79,21 +77,12 @@ def train(cfg, train_loader, val_loader):
                 every_n_epochs=cfg.training.ckpt_frequency,
                 save_top_k=-1,
             ),
-            # MultiMAECheckpoint(
-            #     dirpath=log_path / "checkpoints",
-            #     checkpoint_name=f"best_model",
-            #     save_top_k=1,
-            #     verbose=True,
-            #     monitor=cfg.training.monitoring.monitor,
-            #     mode="max" if "loss" not in cfg.training.monitoring.monitor else "min",
-            # ),
-            # MultiMAECheckpoint(
-            #     dirpath=log_path / "checkpoints",
-            #     checkpoint_name="{epoch}",
-            #     verbose=True,
-            #     every_n_epochs=cfg.training.ckpt_frequency,
-            #     save_top_k=-1,
-            # ),
+    ]
+
+    log_path = cfg.general.log_pth
+    trainer_opts["callbacks"].extend(
+        [
+            *(model_checkpoints if cfg.general.log_wandb else []),
             *([LearningRateMonitor(logging_interval="epoch")] if cfg.general.log_wandb else []),
         ]
     )
