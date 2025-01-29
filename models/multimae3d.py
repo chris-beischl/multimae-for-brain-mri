@@ -73,7 +73,7 @@ def unpatchify(
 def shuffle_patches(
     patches: torch.Tensor,
     patch_size: Union[Tuple[int], int],
-    permutations: Dict[str, torch.Tensor] = None,
+    permutations: torch.Tensor = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     batch_size = patches.shape[0]
     # patch_size = to_3tuple(patch_size)
@@ -950,20 +950,6 @@ class SegmenterOutputAdapter(nn.Module):
         masks = patches @ cls_seg_feat.transpose(1, 2)
         masks = self.mask_norm(masks)
         
-        # x = x @ cls_tokens.transpose(1, 2)
-
-        # # project token to number of values in one patch
-        # masks = self.out_proj(masks)
-        
-        # # rearrange projected tokens to patch shape
-        # masks = rearrange(
-        #     masks,
-        #     "b t (c x y z) -> b t c x y z",
-        #     x=self.patch_size[0],
-        #     y=self.patch_size[1],
-        #     z=self.patch_size[2],
-        # )
-        
         if reconstruct_rate < 1.0: 
             zero_mask = torch.zeros(batch_size, 1, self.num_classes)
             zero_mask[:, :, 0] = 1
@@ -1370,10 +1356,10 @@ def create_multimae(
     **kwargs,
 ):
     # modalities = cfg.datasets.sequences_to_use # ["t1", "t1c", "t2", "fla"]
-    input_tasks = input_tasks or cfg.datasets.sequences_to_use
+    # input_tasks = input_tasks or cfg.datasets.sequences_to_use
 
     # prepare input adpaters
-    input_adapters = instantiate_input_adapters(cfg, input_tasks=input_tasks, **cfg.model.model_params)
+    input_adapters = instantiate_input_adapters(cfg, **cfg.model.model_params)
     # input_adapters = OrderedDict(
     #     [
     #         (
@@ -1390,8 +1376,8 @@ def create_multimae(
     #     ]
     # )
 
-    output_tasks = output_tasks or cfg.datasets.sequences_to_use 
-    output_adapters = instantiate_output_adapters(cfg, output_tasks=output_tasks, **cfg.model.model_params)
+    # output_tasks = output_tasks or cfg.datasets.sequences_to_use 
+    output_adapters = instantiate_output_adapters(cfg, **cfg.model.model_params)
     # # prepare output adapters
     # output_adapters = OrderedDict(
     #     [
@@ -1436,13 +1422,15 @@ def create_multimae(
 
 def instantiate_input_adapters(
     cfg: OmegaConf, 
-    input_tasks: List[str], 
     img_size: Union[int, Tuple[int, int, int]],
     patch_size: Union[int, Tuple[int, int, int]],
+    input_tasks: List[str] = None, 
     embed_dim: int = 768,
     input_has_learnable_embed: bool = False,
     **kwawrgs,
 ): 
+
+    input_tasks = input_tasks or cfg.datasets.sequences_to_use
     input_adapters = []
     for task in input_tasks:
         adapter = PatchedInputAdapter(
@@ -1458,9 +1446,9 @@ def instantiate_input_adapters(
 
 def instantiate_output_adapters(
     cfg: OmegaConf,
-    output_tasks: List[str],
     img_size: Union[int, Tuple[int, int, int]],
     patch_size: Union[int, Tuple[int, int, int]],
+    output_tasks: List[str] = None,
     decoder_embed_dim: int = 256,
     num_seg_classes: int = 3,
     pos_embed_type: str = "perceptron",
@@ -1474,6 +1462,7 @@ def instantiate_output_adapters(
     seg_output_adapter_type: str = "spatial", 
     **kwargs,
 ):    
+    output_tasks = output_tasks or cfg.datasets.sequences_to_use
     output_adapters = [] 
     for task in output_tasks: 
         if task == "seg" and seg_output_adapter_type != "spatial":

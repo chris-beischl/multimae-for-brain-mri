@@ -11,7 +11,7 @@ from monai.metrics import PSNRMetric
 from torchmetrics import MeanSquaredError, Dice
 
 from util.trainer_base import BaseTrainer
-from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter, calc_patchified_dim
+from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
 
 
 class AutoEncoderTrainer(BaseTrainer):
@@ -94,11 +94,14 @@ class AutoEncoderTrainer(BaseTrainer):
 class MultiMAETrainer(BaseTrainer):
     def __init__(self, cfg):
         super().__init__(cfg)
+        
+        self.input_tasks = cfg.model.model_params.input_tasks or cfg.datasets.sequences_to_use
+        self.output_tasks = cfg.model.model_params.output_tasks or cfg.datasets.sequences_to_use
+        
         self._get_loss()
         self._get_model()
         self._get_metrics()
         self.save_hyperparameters(cfg,ignore="model")
-
 
     def _get_model(self):
         self.model = create_multimae(
@@ -117,9 +120,11 @@ class MultiMAETrainer(BaseTrainer):
                 # "psnr": PeakSignalNoiseRatio(data_range=(-1.0, 1.0)),
                 # "psnr": PSNRMetric(max_val = 1.0)
                 # "my-psnr": MeanSquaredError()
-            }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
+            # }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
+            }) for mod in self.output_tasks if mod != "seg"
         })
-        if "seg" in self.cfg.datasets.sequences_to_use:
+        # if "seg" in self.cfg.datasets.sequences_to_use:
+        if "seg" in self.output_tasks:
             self.metrics["seg"] = torch.nn.ModuleDict({
                 "dsc": Dice(
                 num_classes=self.model.output_adapters.seg.out_channels,
@@ -147,28 +152,61 @@ class MultiMAETrainer(BaseTrainer):
         preds_seg = None
         targets_seg = None
 
-        for task,selected in selected_patches.items():
-            if self.only_masked_loss:
-                num_selected = selected.shape[1]
-                reconstructed = reconstructed_patches[task][:,num_selected:,...]
-                target = masked_patches[task]
-            else:
-                reconstructed = reconstructed_patches[task]
-                target = torch.cat([selected,masked_patches[task]],dim=1)
-
-            if task == "seg": # actually we can do these operations for all modalities, but let's save time?
-                # dice needs 4D input
+        for task, reconstructed in reconstructed_patches.items():
+            # check if task is in input_tasks: 
+            if (task in self.input_tasks) and (task != "seg"): 
+                # if task is in input_task, we can compute the loss w.r.t. selected_patches
+                if self.only_masked_loss: 
+                    num_selected = selected_patches[task].shape[1]
+                    reconstructed = reconstructed[:,num_selected:,...]
+                    target = masked_patches[task]
+                else: 
+                    target = torch.cat([selected_patches[task], masked_patches[task]], dim=1)
+            
+                # do the entire seg part? 
+            else: 
+                # TODO: check for reconstruction_ratio < 1.0 
+                # if task is NOT in input_task, we need to use the original batch to compute the loss
+                # and musst fully reconstruct the image
                 if reconstructed.shape[1] == self.model.num_patches:
                     # if all patches are reconstructed, transform to image space
-                    reconstructed = unshuffle_patches(reconstructed,perm_indices[task])
-                    reconstructed = unpatchify(reconstructed,self.model.img_size,self.model.patch_size)
+                    
+                    # if the modality is segmentation and its also in the 
+                    # input_tasks, we need to unshuffle it first, otherwise
+                    # the patches are not shuffled
+                    if (task == "seg") and (task in self.input_tasks): 
+                        reconstructed = unshuffle_patches(reconstructed, perm_indices[task])  
+                    reconstructed = unpatchify(reconstructed, self.model.img_size, self.model.patch_size)
                     target = batch[task]
-                else:
-                    # computing patch-wise dice is suboptimal though
-                    reconstructed = rearrange(reconstructed,"b l c h w d -> (b l) c h w d")
-                    target = rearrange(target,"b l c h w d -> (b l) c h w d")
+                else: 
+                    reconstructed = rearrange(reconstructed, "b l c h w d -> (b l) c h w d")
+                    target = patchify(batch[task], self.model.patch_size)
+                    target = shuffle_patches(target, patch_size=self.model.patch_size, permutations=perm_indices[task])
+                    raise NotImplementedError("Patch-wise dice computation is not implemented yet")
+            preds_targets.append((reconstructed, target))
+                    
+        # for task,selected in selected_patches.items():
+        #     if self.only_masked_loss:
+        #         num_selected = selected.shape[1]
+        #         reconstructed = reconstructed_patches[task][:,num_selected:,...]
+        #         target = masked_patches[task]
+        #     else:
+        #         reconstructed = reconstructed_patches[task]
+        #         target = torch.cat([selected,masked_patches[task]],dim=1)
+
+        #     if task == "seg": # actually we can do these operations for all modalities, but let's save time?
+        #         # dice needs 4D input
+        #         if reconstructed.shape[1] == self.model.num_patches:
+        #             # if all patches are reconstructed, transform to image space
+        #             reconstructed = unshuffle_patches(reconstructed,perm_indices[task])
+        #             reconstructed = unpatchify(reconstructed,self.model.img_size,self.model.patch_size)
+        #             target = batch[task]
+        #         else:
+        #             # computing patch-wise dice is suboptimal though
+        #             reconstructed = rearrange(reconstructed,"b l c h w d -> (b l) c h w d")
+        #             target = rearrange(target,"b l c h w d -> (b l) c h w d")
         
-            preds_targets.append((reconstructed,target))
+        #     preds_targets.append((reconstructed,target))
         
         # preds_img = torch.cat([v for v in preds_img],dim=0)
         # targets_img = torch.cat([v for v in targets_img],dim=0)        
