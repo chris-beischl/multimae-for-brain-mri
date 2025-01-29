@@ -1285,19 +1285,27 @@ class MultiMAE3D(torch.nn.Module):
             
             if return_as_image: # only for testing, needs full size
                 if perm_index is not None:
+                    # print(f"has perm_idx")
                     output_patches = unshuffle_patches(output_patches, perm_index)
                 # output_patches = unpatchify(output_patches, self.img_size, self.patch_size)
                 output_patches = unpatchify(output_patches, input_img_size, self.patch_size)
+                
+            reconstructed_patches[task] = output_patches
+        
+        if return_as_image:
+            for task in selected_patches: 
                 if task in masked_patches:
+                    # print(f"{task} in masked_patches")
                     patches = torch.cat([selected_patches[task], torch.zeros_like(masked_patches[task])], dim=1)
                     patches = unshuffle_patches(patches, perm_indices[task])
                     # patches = unpatchify(patches, self.img_size, self.patch_size)
                     patches = unpatchify(patches, input_img_size, self.patch_size)
                     selected_patches[task] = patches # overwrite selected patches with full size image of selected and masked (zeros)
                 else: 
-                    selected_patches = torch.zeros_like(output_patches)
+                    # print(f"{task} NOT in masked_patches")
+                    pass
+                    # selected_patches[task] = torch.zeros_like(output_patches)
 
-            reconstructed_patches[task] = output_patches
 
         if return_as_dict:
             return_dict = {

@@ -289,7 +289,7 @@ class MultiMAETrainer(BaseTrainer):
             # outputs[0] is image with selected patches & zeros for masked 
             # testing always on one gpu so we can visualize here
             # selected_with_masked = outputs['selected_patches']
-            selected_with_masked = outputs[-1]
+            selected_with_masked = outputs[0]
             fig = MultiMAETrainer.visualize_reconstructions(selected_with_masked, reconstructed, self.random_idx, self.model.img_size, self.model.patch_size)
             if self.logger:
                 self.logger.log_image(key="reconstructions", images=[fig])
@@ -297,35 +297,73 @@ class MultiMAETrainer(BaseTrainer):
 
     @staticmethod
     def visualize_reconstructions(inputs:dict, outputs: dict, idx: int, img_size: tuple, patch_size) -> plt.Figure:        
-        num_modalities = len(outputs)
+        # num_modalities = len(outputs)
         
-        fig, axs = plt.subplots(num_modalities, 2, figsize=(15, num_modalities * 5))
+        input_tasks = list(inputs.keys())
 
-        for i,mod in enumerate(outputs):
-            
+        # for task in input_tasks: 
+            # print(f"{task}: {inputs[task].shape}")
+        
+        output_tasks = list(outputs.keys())
+        sequences = input_tasks.copy()
+        sequences += [seq for seq in output_tasks if seq not in sequences]
+        num_sequences = len(sequences)
+        
+        # fig, axs = plt.subplots(num_modalities, 2, figsize=(15, num_modalities * 5))
+        fig, axs = plt.subplots(num_sequences, 2, figsize=(15, num_sequences * 5))
+
+        for i, seq in enumerate(sequences): 
+            cmap = "tab20b" if seq == "seg" else "viridis"
             ax = axs[i]
-            if mod == "seg":
-                outputs[mod] = outputs[mod].argmax(dim=1,keepdim=True)
-                cmap = "tab20b"
-            else:
-                cmap = "viridis" 
+            
+            if seq in input_tasks: 
+                # print(f"{input_tasks=}")
+                batch_size = inputs[seq].shape[0]
+                input_img = inputs[seq][idx % batch_size,0,...,inputs[seq].shape[-1]//2].cpu().numpy() 
+                # print(f"inputs[{seq}].shape: {inputs[seq].shape}")
+                ax[0].imshow(input_img, cmap=cmap)
+                ax[0].set_title(f"input_{seq}")
+            
+            if seq in output_tasks: 
+                batch_size = outputs[seq].shape[0]
+                if seq == "seg": 
+                    outputs[seq] = outputs[seq].argmax(dim=1, keepdim=True)
+                # print(f"outputs[{seq}].shape: {outputs[seq].shape}")
+                recon_img = outputs[seq][idx % batch_size,0,...,outputs[seq].shape[-1]//2].detach().cpu().numpy() 
+                ax[1].imshow(recon_img, cmap=cmap)
+                ax[1].set_title(f"reconstructed_{seq}")
+                for x in ax:
+                    x.set_yticklabels([])
+                    x.set_yticks([])
+                    x.set_xticklabels([])
+                    x.set_xticks([]) 
+        return fig      
+             
+        # for i,mod in enumerate(outputs):
+            
+        #     ax = axs[i]
+        #     if mod == "seg":
+        #         outputs[mod] = outputs[mod].argmax(dim=1,keepdim=True)
+        #         cmap = "tab20b"
+        #     else:
+        #         cmap = "viridis" 
                 
-            # if the selected batch is the last one, the batch_size might be smaller than the batch_size of the dataloader
-            # to avoid index out of bounds, we use modulo to get the correct index
-            batch_size = inputs[mod].shape[0]
-            input_img = inputs[mod][idx % batch_size,0,...,inputs[mod].shape[-1]//2].cpu().numpy()
-            recon_img = outputs[mod][idx % batch_size,0,...,outputs[mod].shape[-1]//2].detach().cpu().numpy()
-            ax[0].imshow(input_img, cmap=cmap)
-            ax[0].set_title(mod)
-            ax[1].imshow(recon_img, cmap=cmap)
-            ax[1].set_title("reconstructed_" + mod)
-            for x in ax:
-                x.set_yticklabels([])
-                x.set_yticks([])
-                x.set_xticklabels([])
-                x.set_xticks([])
+        #     # if the selected batch is the last one, the batch_size might be smaller than the batch_size of the dataloader
+        #     # to avoid index out of bounds, we use modulo to get the correct index
+        #     batch_size = inputs[mod].shape[0]
+        #     input_img = inputs[mod][idx % batch_size,0,...,inputs[mod].shape[-1]//2].cpu().numpy()
+        #     recon_img = outputs[mod][idx % batch_size,0,...,outputs[mod].shape[-1]//2].detach().cpu().numpy()
+        #     ax[0].imshow(input_img, cmap=cmap)
+        #     ax[0].set_title(mod)
+        #     ax[1].imshow(recon_img, cmap=cmap)
+        #     ax[1].set_title("reconstructed_" + mod)
+        #     for x in ax:
+        #         x.set_yticklabels([])
+        #         x.set_yticks([])
+        #         x.set_xticklabels([])
+        #         x.set_xticks([])
 
-        return fig
+        # return fig
 
     def create_model_checkpoints(self, path: str):
         if not os.path.exists(path):
