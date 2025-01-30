@@ -12,7 +12,7 @@ from torchmetrics import MeanSquaredError, Dice
 
 from util.trainer_base import BaseTrainer
 from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
-
+from loss.crossentropyloss import CrossEntropyLoss
 
 class AutoEncoderTrainer(BaseTrainer):
     def __init__(self, cfg, model):
@@ -127,6 +127,7 @@ class MultiMAETrainer(BaseTrainer):
                 num_classes=self.model.output_adapters.seg.out_channels,
                 ignore_index=0
                 ), 
+                "ce": CrossEntropyLoss()
             })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:
