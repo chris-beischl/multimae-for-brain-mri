@@ -127,7 +127,7 @@ class MultiMAETrainer(BaseTrainer):
                 num_classes=self.model.output_adapters.seg.out_channels,
                 ignore_index=0
                 ), 
-                "ce": CrossEntropyLoss()
+                "ce": CrossEntropyLoss(ignore_index=0)
             })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:
