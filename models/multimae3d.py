@@ -634,10 +634,13 @@ class SpacialOutputAdapter(nn.Module):
 
         # shuffle positional embeddings in the same way as patches
         # only necessary (and possible) if there are selected tokens
-        if num_selected_tokens > 0:
-            batch_pos_embed = batch_pos_embed[
-                torch.arange(batch_size)[:, None], perm_idx, ...
-            ]
+        # if num_selected_tokens > 0:
+        #     batch_pos_embed = batch_pos_embed[
+        #         torch.arange(batch_size)[:, None], perm_idx, ...
+        #     ]
+        batch_pos_embed = batch_pos_embed[
+            torch.arange(batch_size)[:, None], perm_idx, ...
+        ]
 
         batch_pos_embed = batch_pos_embed[:, :num_selected_tokens+num_masked_tokens, ...]
         # the query only uses context tokens specific for this task
@@ -1138,7 +1141,7 @@ class MultiMAE3D(torch.nn.Module):
     def forward(
         self,
         x,
-        mask_ratio: float = None,
+        mask_ratio: Union[float, Dict[str, float]] = None,
         permutations: Dict[str, torch.Tensor] = None,
         return_as_image: bool = False,
         # return_as_dict: bool = True,
@@ -1189,7 +1192,12 @@ class MultiMAE3D(torch.nn.Module):
                 mr = self.mask_ratio.get(task, mask_ratio)
                 num_selected_patches = int((1 - mr) * num_patches)
             else:
-                num_selected_patches = int((1 - mask_ratio) * num_patches)
+                if isinstance(mask_ratio, float):
+                    num_selected_patches = int((1 - mask_ratio) * num_patches)
+                elif isinstance(mask_ratio, dict): 
+                    num_selected_patches = int((1 - mask_ratio[task]) * num_patches)
+                else: 
+                    raise NotImplementedError
 
             # Use the first num_selected_patches of the shuffled patches for selection
             selected_shuffled_patches = patches_shuffled[:, :num_selected_patches]
@@ -1286,7 +1294,7 @@ class MultiMAE3D(torch.nn.Module):
             if return_as_image: # only for testing, needs full size
                 if perm_index is not None:
                     # print(f"has perm_idx")
-                    output_patches = unshuffle_patches(output_patches, perm_index)
+                    output_patches = unshuffle_patches(output_patches, perm_index) 
                 # output_patches = unpatchify(output_patches, self.img_size, self.patch_size)
                 output_patches = unpatchify(output_patches, input_img_size, self.patch_size)
                 

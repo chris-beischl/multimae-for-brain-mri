@@ -95,8 +95,8 @@ class MultiMAETrainer(BaseTrainer):
     def __init__(self, cfg):
         super().__init__(cfg)
         
-        self.input_tasks = cfg.model.model_params.input_tasks or cfg.datasets.sequences_to_use
-        self.output_tasks = cfg.model.model_params.output_tasks or cfg.datasets.sequences_to_use
+        self.input_tasks = cfg.model.model_params.input_tasks if "input_tasks" in cfg.model.model_params else cfg.datasets.sequences_to_use
+        self.output_tasks = cfg.model.model_params.output_tasks if "output_tasks" in cfg.model.model_params else cfg.datasets.sequences_to_use
         
         self._get_loss()
         self._get_model()
@@ -115,11 +115,8 @@ class MultiMAETrainer(BaseTrainer):
         self.metrics = torch.nn.ModuleDict({
             mod: torch.nn.ModuleDict({
                 "mse": MeanSquaredError(),
-                "ssim": StructuralSimilarityIndexMeasure(data_range=(-1.0, 1.0)),
+                "ssim": StructuralSimilarityIndexMeasure(),
                 "psnr": PeakSignalNoiseRatio(),
-                # "psnr": PeakSignalNoiseRatio(data_range=(-1.0, 1.0)),
-                # "psnr": PSNRMetric(max_val = 1.0)
-                # "my-psnr": MeanSquaredError()
             # }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
             }) for mod in self.output_tasks if mod != "seg"
         })
@@ -233,7 +230,9 @@ class MultiMAETrainer(BaseTrainer):
         self.random_idx = randint(0,self.trainer.val_dataloaders[0].batch_size - 1)
 
     def on_test_epoch_start(self) -> None:
-        return self.on_validation_epoch_start()
+        self.test_random_batch_idx = randint(0,len(self.trainer.test_dataloaders[0]) - 1)
+        self.test_random_idx = randint(0,self.trainer.test_dataloaders[0].batch_size - 1)
+        # return self.on_validation_epoch_start()
 
     def validation_step(self, batch: dict, batch_idx: int) -> dict:
         outputs = self.model(batch, return_as_image=True) # val metrics are calculated in image space
@@ -285,12 +284,12 @@ class MultiMAETrainer(BaseTrainer):
             if task != "seg":
                 self.log(f"test/{name}/avg", torch.tensor(values).mean(), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])
 
-        if batch_idx == self.random_batch_idx:
+        if batch_idx == self.test_random_batch_idx:
             # outputs[0] is image with selected patches & zeros for masked 
             # testing always on one gpu so we can visualize here
             # selected_with_masked = outputs['selected_patches']
             selected_with_masked = outputs[0]
-            fig = MultiMAETrainer.visualize_reconstructions(selected_with_masked, reconstructed, self.random_idx, self.model.img_size, self.model.patch_size)
+            fig = MultiMAETrainer.visualize_reconstructions(selected_with_masked, reconstructed, self.test_random_idx, self.model.img_size, self.model.patch_size)
             if self.logger:
                 self.logger.log_image(key="reconstructions", images=[fig])
 

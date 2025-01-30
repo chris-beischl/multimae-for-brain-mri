@@ -126,6 +126,7 @@ class TrainParamsConfig:
 @dataclass
 class TestParamsConfig:
     test_epoch: Optional[int] = None
+    checkpoint_path: Optional[Path] = None
     # per_modality_masking: List[int] = field(default_factory=[0,0,0,0,0])
 
 @dataclass
