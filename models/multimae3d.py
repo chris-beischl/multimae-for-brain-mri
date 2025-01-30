@@ -976,6 +976,314 @@ class SegmenterOutputAdapter(nn.Module):
 
         return masks
 
+
+# SETROutputAdapter: 
+class SETROutputAdapter(nn.Module):
+    def __init__(
+        self,
+        out_channels: int,
+        img_size: Union[int, Tuple[int, int, int]] = (224, 224, 160),
+        patch_size: Union[int, Tuple[int, int, int]] = (16, 16, 16),
+        enc_embed_dim: Optional[int] = None,
+        embed_dim: int = 768,
+        setr_embed_dim: int = 256, 
+        num_heads: int = 8,  # as MultiMAE
+        depth: int = 2,  # as MultiMAE
+        mlp_ratio: float = 4.0,
+        qkv_bias: bool = True,  # as MultiMAE
+        drop_path_rate: float = 0.0,  # as MultiMAE
+        attn_drop_rate: float = 0.0,  # as MultiMAE
+        norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
+        use_x_attn_block: bool = False,
+        num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
+        has_learnable_embed: bool = False,
+        pos_embed_type: str = "perceptron",
+        reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
+        reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
+        *args,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        # =====================================================================
+        # store additional parameters here:
+        self.out_channels = out_channels
+        self.img_size = to_3tuple(img_size)
+        self.patch_size = to_3tuple(patch_size)
+        self.enc_embed_dim = enc_embed_dim
+        self.setr_embed_dim = setr_embed_dim
+        self.embed_dim = embed_dim
+        self.num_heads = num_heads
+        self.depth = depth
+        # self.mlp_ratio = mlp_ratio  # can be removed here
+        # self.qkv_bias = qkv_bias  # can be removed here
+        # self.drop_path_rate = drop_path_rate  # can be removed here
+        # self.attn_drop_rate = attn_drop_rate  # can be removed here
+        # self.norm_layer = norm_layer  # can be removed here
+        self.reconstruct_rate = reconstruct_rate
+        self.reconstruct_all_testing = reconstruct_all_testing
+        self.use_x_attn_block = use_x_attn_block
+        self.num_learnable_tokens = num_learnable_tokens
+        self.has_learnable_embed = has_learnable_embed
+        self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
+        self.num_patches = (
+            self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
+        )
+
+        # =====================================================================
+        # like cls_token
+        if self.num_learnable_tokens > 0:
+            self.learnable_tokens = nn.Parameter(
+                torch.randn(1, self.num_learnable_tokens, embed_dim)
+            )
+
+        # embedding that is added to each token for this task
+        if self.has_learnable_embed:
+            self.learnable_embed = nn.Parameter(torch.randn(1, 1, embed_dim))
+
+        # positional embedding
+        if pos_embed_type == "perceptron":
+            self.pos_embed = build_perceptron_position_embedding(
+                num_patches=self.patchified_dim[0]
+                * self.patchified_dim[1]
+                * self.patchified_dim[2],
+                embed_dim=embed_dim,
+            )
+        elif pos_embed_type == "sincos":
+            self.pos_embed = build_3d_sincos_position_embedding(
+                grid_size=self.patchified_dim, embed_dim=embed_dim
+            )
+        else:
+            raise NotImplementedError(
+                f"pos_embed_type {pos_embed_type} not implemented"
+            )
+
+        # mask token for patches that need to be reconstructed
+        self.mask_token = nn.Parameter(torch.randn(1, 1, embed_dim))
+        torch.nn.init.normal_(self.mask_token, std=0.02)  # as MAE
+
+        # =====================================================================
+        # initialize main part of model here
+        if use_x_attn_block:
+            logging.info("Using CrossAttentionBlock")
+            # my contribution, use CrossAttention for every Attention step
+            # in decoder
+            if depth > 0:
+                dpr = [x.item() for x in torch.linspace(0, drop_path_rate, depth)]
+                self.blocks = nn.ModuleList(
+                    [
+                        CrossAttentionBlock(
+                            dim=embed_dim,
+                            num_heads=num_heads,
+                            mlp_ratio=mlp_ratio,
+                            qkv_bias=qkv_bias,
+                            attn_drop=attn_drop_rate,
+                            drop_path=dpr[i],
+                            act_layer=nn.GELU,  # as MultiMAE
+                            norm_layer=norm_layer,  # as MultiMAE
+                        )
+                        for i in range(depth)
+                    ]
+                )
+            else:
+                self.blocks = nn.Identity()
+        else:
+            logging.info("Using normal MultiMAE decoder architecture")
+            # MultiMAE version, uses CrossAttention followed by normal transformer blocks
+            self.xattn = CrossAttention(
+                dim=embed_dim,
+                num_heads=num_heads,
+                qkv_bias=qkv_bias,
+                attn_drop=attn_drop_rate,
+                # proj_drop=drop_rate ?
+            )
+            self.context_norm = norm_layer(embed_dim)
+            self.query_norm = norm_layer(embed_dim)
+            self.out_norm = norm_layer(embed_dim)
+            # self.block_norm = norm_layer(embed_dim)
+
+            mlp_hidden_dim = int(embed_dim * mlp_ratio)
+            self.mlp = nn.Sequential(
+                nn.Linear(embed_dim, mlp_hidden_dim),
+                nn.GELU(),
+                nn.Linear(mlp_hidden_dim, embed_dim),
+            )
+
+            if depth > 0:
+                dpr = [x.item() for x in torch.linspace(0, drop_path_rate, depth)]
+                self.blocks = nn.Sequential(
+                    *[
+                        Block(
+                            dim=embed_dim,
+                            num_heads=num_heads,
+                            mlp_ratio=mlp_ratio,
+                            qkv_bias=qkv_bias,
+                            attn_drop=attn_drop_rate,
+                            drop_path=dpr[i],
+                            act_layer=nn.GELU,  # as MultiMAE
+                            norm_layer=norm_layer,  # as MultiMAE
+                        )
+                        for i in range(depth)
+                    ]
+                )
+            else:
+                self.blocks = nn.Identity()
+
+        # number of values in each patch
+        self.dim_patch = (
+            self.patch_size[0]
+            * self.patch_size[1]
+            * self.patch_size[2]
+            * self.out_channels
+        )
+        self.out_proj = nn.Linear(embed_dim, self.dim_patch)
+
+
+        input_module = torch.nn.Sequential(
+            torch.nn.Conv3d(in_channels=embed_dim, out_channels=setr_embed_dim, kernel_size=3, padding=1), 
+            torch.nn.LayerNorm([256, *self.patchified_dim]), 
+            torch.nn.ReLU(),
+        )
+
+        if isinstance(self.patch_size, tuple) or isinstance(self.patch_size, list): 
+            if all([s == self.patch_size[0] for s in self.patch_size]): 
+                n_upsamples = int(math.log2(self.patch_size[0]))
+            else: 
+                raise NotImplementedError
+        elif isinstance(self.patch_size, int): 
+            n_upsamples = int(math.log2(self.patch_size))
+        else: 
+           raise NotImplementedError 
+                            
+        
+        # intermediate modules
+        intermediate_modules = [
+            torch.nn.Sequential(
+                torch.nn.Conv3d(in_channels=setr_embed_dim, out_channels=setr_embed_dim, kernel_size=3, padding=1), 
+                torch.nn.LayerNorm([256, *[p * 2 ** (i + 1) for p in self.patchified_dim]]), 
+                torch.nn.ReLU(),
+            )
+            for i in range(n_upsamples - 2)
+        ]
+
+        output_module = torch.nn.Sequential(
+            torch.nn.Conv3d(in_channels=setr_embed_dim, out_channels=out_channels, kernel_size=3, padding=1), 
+            torch.nn.LayerNorm([out_channels, *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim]]), 
+            torch.nn.ReLU(),
+        )
+
+        self.setr_decoder = torch.nn.ModuleList([input_module, *intermediate_modules, output_module])
+
+        if self.enc_embed_dim is not None:
+            self.init(enc_embed_dim=enc_embed_dim)
+
+    def init(self, enc_embed_dim: int):
+        self.enc_embed_dim = enc_embed_dim
+        self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
+
+    def forward(
+        self,
+        encoder_tokens,
+        task_range: Optional[Tuple[int, int]],
+        perm_idx: Optional[torch.Tensor],
+        patchified_dim: Tuple[int, int, int] = None,
+    ):
+        # task range contains the range in encoder tokens which belong to this task
+        # if task_range is not None:
+        #     num_selected_tokens = task_range[1] - task_range[0]
+        # else:
+        #     # if task is not in the encoder tokens, all query tokens will be masked
+        #     num_selected_tokens = 0
+        num_selected_tokens = task_range[1] - task_range[0] if task_range is not None else 0
+            
+        num_patches = self.num_patches if patchified_dim is None else patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
+        num_masked_tokens = num_patches - num_selected_tokens # put select ratio here
+        if not self.training and self.reconstruct_all_testing:
+            reconstruct_rate = 1.0
+        else:
+            reconstruct_rate = self.reconstruct_rate
+        
+        num_masked_tokens = int(num_masked_tokens * reconstruct_rate)
+
+        batch_size = encoder_tokens.shape[0]
+
+        # project encoder tokens to embedding dim of this task
+        context_tokens = self.proj_context(encoder_tokens)
+
+        # repeat mask token for each masked token from the input.
+        # If this task is not part of the encoder tokens, all tokens will be masked
+        masked_tokens = self.mask_token.repeat(batch_size, num_masked_tokens, 1)
+
+        # apply same positional embedding to all batches in this task
+        pos_embed = self.pos_embed if patchified_dim is None else interpolate_pos_embed(self.pos_embed, self.patchified_dim, patchified_dim)
+        batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
+        # print(f"{batch_pos_embed.shape=}")
+
+        # shuffle positional embeddings in the same way as patches
+        # only necessary (and possible) if there are selected tokens
+        if perm_idx is not None:
+            batch_pos_embed = [
+                torch.arange(batch_size)[:, None], perm_idx, ...
+            ]
+        # batch_pos_embed = batch_pos_embed[
+        #     torch.arange(batch_size)[:, None], perm_idx, ...
+        # ]
+        # print(f"{batch_pos_embed.shape=}")
+        
+
+        batch_pos_embed = batch_pos_embed[:, :num_selected_tokens+num_masked_tokens, ...]
+        # print(f"{batch_pos_embed.shape=}")
+        # the query only uses context tokens specific for this task
+        # if task is not in the encoder tokens, all query tokens will be masked
+        if task_range is not None:
+            queries = context_tokens[:, task_range[0] : task_range[1]]
+            queries = torch.cat([queries, masked_tokens], dim=1)
+        else:
+            queries = masked_tokens
+            # print(f"{masked_tokens.shape=}")
+        # add positional embedding to queries
+        queries = queries + batch_pos_embed
+        # print(f"{queries.shape=}")
+
+        # add learnable tokens for this task
+        if self.num_learnable_tokens > 0:
+            queries = torch.cat([self.learnable_tokens, queries], dim=1)
+        # print(f"{queries.shape=}")
+
+        # add learnable embedding to queries
+        if self.has_learnable_embed:
+            queries = queries + self.learnable_embed
+
+        # print(f"{queries.shape=}")
+
+        if self.use_x_attn_block:
+            # uses cross attention blocks instead of single cross attention
+            # followed by normal transformer blocks
+            x = queries
+            for block in self.blocks:
+                x = block(x, context_tokens)
+        else:
+            x = self.xattn(self.query_norm(queries), self.context_norm(context_tokens))
+            x = x + self.mlp(self.out_norm(x))
+
+            x = self.blocks(x)
+
+        x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
+        x = unpatchify(x, self.patchified_dim, patch_size=1)
+        
+        for module in self.setr_decoder: 
+            x = module(x)
+            x = torch.functional.F.interpolate(x, scale_factor=2)
+
+        x = patchify(x, self.patch_size)
+        
+        if self.out_channels > 1:
+            x = x.softmax(dim=2)
+
+        return x
+
+
+
 # =============================================================================
 # MultiMAE model for 3D data
 
@@ -1496,6 +1804,20 @@ def instantiate_output_adapters(
                     reconstruct_rate=decoder_reconstruct_rate,
                     reconstruct_all_testing=decoder_reconstruct_all_testing, 
                 )
+            elif seg_output_adapter_type == "setr": 
+                adapter = SETROutputAdapter(
+                    out_channels=num_seg_classes, 
+                    img_size=img_size,
+                    patch_size=patch_size,
+                    embed_dim=decoder_embed_dim, 
+                    num_heads=decoeder_num_heads,
+                    depth=decoder_depth,
+                    has_learnable_embed=decoder_has_learnable_embed,
+                    use_x_attn_block=use_x_attn_block,
+                    pos_embed_type=pos_embed_type,
+                    reconstruct_rate=decoder_reconstruct_rate,
+                    reconstruct_all_testing=decoder_reconstruct_all_testing,   
+                ) 
             else: 
                 raise NotImplementedError(f"seg_output_adapter_type {seg_output_adapter_type} not implemented")
         else:
