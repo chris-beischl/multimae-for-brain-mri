@@ -4,7 +4,8 @@ CHECKPOINT_FILE=""
 FRAMEWORK=0
 CPUS=16
 CONFIG_NAME=resnet18
-DEBUG=0 
+DEBUG=0
+EVAL=0
 JOBNAME=""
 HYDRA_CMDS=""
 # K is not default set to 1, as some datasets might not support K-fold cross-validation (s.a. BraTS) 
@@ -42,13 +43,16 @@ Help()
     echo 
 }
 
-while getopts 'c:Dg:H:hj:m:Nn:P:q:S:T:t:X:' opt; do 
+while getopts 'c:DEg:H:hj:m:Nn:P:q:S:T:t:X:' opt; do 
     case "$opt" in
         c)
             CPUS="$OPTARG"
             ;;
         D)
             DEBUG=1
+            ;;
+        E)
+            EVAL=1
             ;;
         # F)
         #     FRAMEWORK=1
@@ -210,7 +214,12 @@ WRAP="$WRAP WANDB__SERVICE_WAIT=300;"
 # if [ $FRAMEWORK -eq 1 ]; then
 #     WRAP="$WRAP python train.py"
 # else 
-WRAP="$WRAP python train.py"
+
+if [ $EVAL -eq 1 ]; then 
+    WRAP="$WRAP python test.py"
+else
+    WRAP="$WRAP python train.py"
+fi
 # fi
 WRAP="$WRAP $HYDRA_ARGS"
 
