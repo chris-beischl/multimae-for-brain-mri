@@ -71,7 +71,7 @@ class PatchedInputAdapter(nn.Module):
         return x
 
 
-class SpacialOutputAdapter(nn.Module):
+class SpatialOutputAdapter(nn.Module):
     def __init__(
         self,
         out_channels: int,
@@ -681,7 +681,7 @@ class SETROutputAdapter(nn.Module):
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
         )
 
-        self.spatial_output_adapter = SpacialOutputAdapter(
+        self.spatial_output_adapter = SpatialOutputAdapter(
             out_channels=out_channels, 
             img_size=img_size,
             patch_size=patch_size,
@@ -822,7 +822,7 @@ class ConvSpatialOutputAdapter(nn.Module):
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
         )
 
-        self.spatial_output_adapter = SpacialOutputAdapter(
+        self.spatial_output_adapter = SpatialOutputAdapter(
             out_channels=out_channels, 
             img_size=img_size,
             patch_size=patch_size,

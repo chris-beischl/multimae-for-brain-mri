@@ -15,7 +15,7 @@ from functools import partial
 from omegaconf import OmegaConf
 import math
 from models.multimae3d_utils import calc_patchified_dim, patchify, unpatchify, shuffle_patches, unshuffle_patches, build_3d_sincos_position_embedding, build_perceptron_position_embedding, interpolate_pos_embed, DRLoc, CrossAttention, CrossAttentionBlock
-from models.multimae3d_adapters import PatchedInputAdapter, SpacialOutputAdapter, SegmenterOutputAdapter, SETROutputAdapter, ConvSpatialOutputAdapter
+from models.multimae3d_adapters import PatchedInputAdapter, SpatialOutputAdapter, SegmenterOutputAdapter, SETROutputAdapter, ConvSpatialOutputAdapter
 
 # =============================================================================
 # MultiMAE for 3D data
@@ -482,7 +482,7 @@ def instantiate_output_adapters(
     for task in output_tasks: 
         if task == "seg":
             if seg_output_adapter_type == "spatial": 
-               adapter = SpacialOutputAdapter(
+               adapter = SpatialOutputAdapter(
                     1 if task != "seg" else num_seg_classes,
                     img_size,
                     patch_size,
@@ -543,7 +543,7 @@ def instantiate_output_adapters(
                 raise NotImplementedError(f"seg_output_adapter_type {seg_output_adapter_type} not implemented")
         else:
             if output_adapter_type == "spatial": 
-                adapter = SpacialOutputAdapter(
+                adapter = SpatialOutputAdapter(
                     1 if task != "seg" else num_seg_classes,
                     img_size,
                     patch_size,
