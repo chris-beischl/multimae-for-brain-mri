@@ -7,6 +7,7 @@ from typing import Union, Dict
 from random import randint
 from einops import rearrange
 from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
+# from torchmetrics.segmentation import MeanIoU
 from monai.metrics import PSNRMetric
 from torchmetrics import MeanSquaredError, Dice
 
@@ -127,7 +128,8 @@ class MultiMAETrainer(BaseTrainer):
                 num_classes=self.model.output_adapters.seg.out_channels,
                 ignore_index=0
                 ), 
-                "ce": CrossEntropyLoss(ignore_index=0)
+                "ce": CrossEntropyLoss(ignore_index=0), 
+                # "mIoU": MeanIoU(num_classes = self.model.output_adapters.seg.out_channels, ignore_index=0), 
             })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:

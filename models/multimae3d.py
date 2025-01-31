@@ -970,9 +970,11 @@ class SegmenterOutputAdapter(nn.Module):
         
         masks = torch.functional.F.interpolate(masks, size=self.img_size, mode='trilinear')
         masks = patchify(masks, patch_size=self.patch_size)
+        if perm_idx is not None: 
+            masks, _ = shuffle_patches(masks, patch_size=self.patch_size, permutations=perm_idx)
 
-        if self.apply_softmax: 
-            masks = masks.softmax(dim=2)
+        # if self.apply_softmax: 
+        #     masks = masks.softmax(dim=2)
 
         return masks
 
@@ -1141,7 +1143,7 @@ class SETROutputAdapter(nn.Module):
 
         input_module = torch.nn.Sequential(
             torch.nn.Conv3d(in_channels=embed_dim, out_channels=setr_embed_dim, kernel_size=3, padding=1), 
-            torch.nn.LayerNorm([256, *self.patchified_dim]), 
+            # torch.nn.LayerNorm([256, *self.patchified_dim]), 
             torch.nn.ReLU(),
         )
 
@@ -1160,7 +1162,7 @@ class SETROutputAdapter(nn.Module):
         intermediate_modules = [
             torch.nn.Sequential(
                 torch.nn.Conv3d(in_channels=setr_embed_dim, out_channels=setr_embed_dim, kernel_size=3, padding=1), 
-                torch.nn.LayerNorm([256, *[p * 2 ** (i + 1) for p in self.patchified_dim]]), 
+                # torch.nn.LayerNorm([256, *[p * 2 ** (i + 1) for p in self.patchified_dim]]), 
                 torch.nn.ReLU(),
             )
             for i in range(n_upsamples - 2)
@@ -1168,7 +1170,7 @@ class SETROutputAdapter(nn.Module):
 
         output_module = torch.nn.Sequential(
             torch.nn.Conv3d(in_channels=setr_embed_dim, out_channels=out_channels, kernel_size=3, padding=1), 
-            torch.nn.LayerNorm([out_channels, *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim]]), 
+            # torch.nn.LayerNorm([out_channels, *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim]]), 
             torch.nn.ReLU(),
         )
 
@@ -1222,7 +1224,7 @@ class SETROutputAdapter(nn.Module):
         # shuffle positional embeddings in the same way as patches
         # only necessary (and possible) if there are selected tokens
         if perm_idx is not None:
-            batch_pos_embed = [
+            batch_pos_embed = batch_pos_embed[
                 torch.arange(batch_size)[:, None], perm_idx, ...
             ]
         # batch_pos_embed = batch_pos_embed[
@@ -1230,8 +1232,11 @@ class SETROutputAdapter(nn.Module):
         # ]
         # print(f"{batch_pos_embed.shape=}")
         
-
-        batch_pos_embed = batch_pos_embed[:, :num_selected_tokens+num_masked_tokens, ...]
+        # print(f"{num_selected_tokens=}")
+        # print(f"{num_masked_tokens=}")
+        # print(f"{(num_selected_tokens+num_masked_tokens)=}")
+        # print(f"{batch_pos_embed.shape=}")
+        batch_pos_embed = batch_pos_embed[:, :(num_selected_tokens+num_masked_tokens), ...]
         # print(f"{batch_pos_embed.shape=}")
         # the query only uses context tokens specific for this task
         # if task is not in the encoder tokens, all query tokens will be masked
@@ -1269,6 +1274,8 @@ class SETROutputAdapter(nn.Module):
             x = self.blocks(x)
 
         x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
+        if perm_idx is not None: 
+            x = unshuffle_patches(x, perm_idx, patch_size=1)
         x = unpatchify(x, self.patchified_dim, patch_size=1)
         
         for module in self.setr_decoder: 
@@ -1276,9 +1283,10 @@ class SETROutputAdapter(nn.Module):
             x = torch.functional.F.interpolate(x, scale_factor=2)
 
         x = patchify(x, self.patch_size)
+        x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
         
-        if self.out_channels > 1:
-            x = x.softmax(dim=2)
+        # if self.out_channels > 1:
+        #     x = x.softmax(dim=2)
 
         return x
 
