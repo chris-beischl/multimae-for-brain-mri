@@ -12,7 +12,7 @@ from monai.metrics import PSNRMetric
 from torchmetrics import MeanSquaredError, Dice
 
 from util.trainer_base import BaseTrainer
-from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
+from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
 from loss.crossentropyloss import CrossEntropyLoss
 
 class AutoEncoderTrainer(BaseTrainer):
@@ -403,14 +403,14 @@ class MultiMAETrainer(BaseTrainer):
         torch.save(self.model.pos_embed, pos_emb_path)
 
     @staticmethod
-    def pos_embed_requires_interpolation(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter]):
+    def pos_embed_requires_interpolation(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter]):
         if ("pos_embed" in state_dict) and hasattr(component, "num_patches"):
             if state_dict["pos_embed"].shape[1] != component.num_patches:
                 return True
         return False
     
     @staticmethod
-    def handle_pos_embed_missmatch(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpacialOutputAdapter], misc: dict):
+    def handle_pos_embed_missmatch(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter], misc: dict):
         if MultiMAETrainer.pos_embed_requires_interpolation(state_dict, component):
             state_dict["pos_embed"] = interpolate_pos_embed(
                 state_dict["pos_embed"], misc["patchified_dim"], component.patchified_dim

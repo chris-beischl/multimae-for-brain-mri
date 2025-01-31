@@ -1,0 +1,360 @@
+import logging
+
+logger = logging.getLogger(__name__)
+
+from typing import Union, List, Tuple, Dict, Optional
+
+import torch
+import torch.nn as nn
+from timm.layers.helpers import to_3tuple
+from einops import rearrange
+from timm.models.vision_transformer import Mlp, LayerScale, DropPath
+
+def calc_patchified_dim(
+    img_size: Union[int, Tuple[int, int, int]],
+    patch_size: Union[int, Tuple[int, int, int]],
+) -> Tuple[int, int, int]:
+    img_size = to_3tuple(img_size)
+    patch_size = to_3tuple(patch_size)
+    return tuple([img_size[i] // patch_size[i] for i in range(3)])
+
+
+def patchify(image: torch.Tensor, patch_size: Union[int, Tuple[int, int, int]]):
+    patch_size = to_3tuple(patch_size)
+    img_size = image.shape[-3:]
+    patchified_dim = calc_patchified_dim(img_size, patch_size)
+    patches = rearrange(
+        image,
+        "b c (nx x) (ny y) (nz z) -> b (nx ny nz) c x y z",
+        x=patch_size[0],
+        y=patch_size[1],
+        z=patch_size[2],
+        nx=patchified_dim[0],
+        ny=patchified_dim[1],
+        nz=patchified_dim[2],
+    )
+    return patches
+
+
+def unpatchify(
+    patches: torch.Tensor,
+    img_size: Union[int, Tuple[int, int, int]],
+    patch_size: Union[int, Tuple[int, int, int]],
+):
+    patch_size = to_3tuple(patch_size)
+    img_size = to_3tuple(img_size)
+    patchified_dim = calc_patchified_dim(img_size, patch_size)
+    image = rearrange(
+        patches,
+        "b (nx ny nz) c x y z -> b c (nx x) (ny y) (nz z)",
+        x=patch_size[0],
+        y=patch_size[1],
+        z=patch_size[2],
+        nx=patchified_dim[0],
+        ny=patchified_dim[1],
+        nz=patchified_dim[2],
+    )
+    return image
+
+
+def shuffle_patches(
+    patches: torch.Tensor,
+    patch_size: Union[Tuple[int], int],
+    permutations: torch.Tensor = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    batch_size = patches.shape[0]
+    # patch_size = to_3tuple(patch_size)
+    num_patches = patches.shape[1]
+    if permutations is not None:
+        perm_idx = permutations
+    else:
+        rand = torch.rand(batch_size, num_patches)
+        perm_idx = torch.argsort(rand, dim=1)
+    patches = patches[torch.arange(batch_size)[:, None], perm_idx, ...]
+    return patches, perm_idx
+
+
+def unshuffle_patches(
+    patches: torch.Tensor, perm_idx, patch_size: Union[Tuple[int], int]=None
+) -> torch.Tensor:
+    batch_size = patches.shape[0]
+    # patch_size = to_3tuple(patch_size)
+    unshuffled_idx = torch.argsort(perm_idx, dim=1)
+    patches = patches[torch.arange(batch_size)[:, None], unshuffled_idx, ...]
+    return patches
+
+
+# Function taken from Johannes Brandt Code
+def build_3d_sincos_position_embedding(
+    grid_size, embed_dim, temperature=10000.0
+):
+    grid_size = to_3tuple(grid_size)
+    h, w, d = grid_size
+    grid_h = torch.arange(h, dtype=torch.float32)
+    grid_w = torch.arange(w, dtype=torch.float32)
+    grid_d = torch.arange(d, dtype=torch.float32)
+
+    grid_h, grid_w, grid_d = torch.meshgrid(grid_h, grid_w, grid_d)
+    assert (
+        embed_dim % 6 == 0
+    ), "Embed dimension must be divisible by 6 for 3D sin-cos position embedding"
+    pos_dim = embed_dim // 6
+    omega = torch.arange(pos_dim, dtype=torch.float32) / pos_dim
+    omega = 1.0 / (temperature**omega)
+    out_h = torch.einsum("m,d->md", [grid_h.flatten(), omega])
+    out_w = torch.einsum("m,d->md", [grid_w.flatten(), omega])
+    out_d = torch.einsum("m,d->md", [grid_d.flatten(), omega])
+    pos_emb = torch.cat(
+        [
+            torch.sin(out_h),
+            torch.cos(out_h),
+            torch.sin(out_w),
+            torch.cos(out_w),
+            torch.sin(out_d),
+            torch.cos(out_d),
+        ],
+        dim=1,
+    )[None, :, :]
+
+    # assert num_tokens == 1 or num_tokens == 0, "Number of tokens must be of 0 or 1"
+    # if num_tokens == 1:
+    #     pe_token = torch.zeros([1, 1, embed_dim], dtype=torch.float32)
+    #     pos_embed = nn.Parameter(torch.cat([pe_token, pos_emb], dim=1))
+    # else:
+    #     pos_embed = nn.Parameter(pos_emb)
+    pos_embed = nn.Parameter(pos_emb)
+    pos_embed.requires_grad = False
+    return pos_embed
+
+def build_perceptron_position_embedding(num_patches, embed_dim):
+    # TODO: Add source: MAEv3 code, slightly altered
+    pos_embed = torch.rand([1, num_patches, embed_dim])
+    # nn.init.normal_(pos_emb, std=0.5)
+    nn.init.normal_(pos_embed, std=0.02)
+    return nn.Parameter(pos_embed)
+
+def interpolate_pos_embed(
+    pos_embed: torch.Tensor,
+    old_grid_size: Union[int, Tuple[int, int, int]],
+    new_grid_size: Union[int, Tuple[int, int, int]],
+):
+    if old_grid_size == new_grid_size:
+        return pos_embed
+    
+    old_grid_size = to_3tuple(old_grid_size)
+    new_grid_size = to_3tuple(new_grid_size)
+    pos_embed = rearrange(pos_embed, "c (nx ny nz) z -> c nx ny nz z", nx=old_grid_size[0], ny=old_grid_size[1], nz=old_grid_size[2])
+    pos_embed = pos_embed.permute(0, 4, 1, 2, 3)
+    pos_embed = torch.nn.functional.interpolate(
+        pos_embed,
+        size=new_grid_size,
+        mode="trilinear",
+        align_corners=False,
+    )
+    pos_embed = pos_embed.permute(0, 2, 3, 4, 1)
+    pos_embed = rearrange(pos_embed, "c nx ny nz z -> c (nx ny nz) z")
+    return pos_embed
+
+# =============================================================================
+# DRLoc for multiple tasks
+
+class DRLoc(nn.Module):
+    def __init__(
+        self,
+        img_size: Union[int, Tuple[int, int, int]],
+        patch_size: Union[int, Tuple[int, int, int]],
+        embed_dim: int,
+        mlp_ratio: float,
+        normalize_dist: bool = False,
+    ):
+        super().__init__()
+        logger.info(f"Init DRLoc")
+        self.img_size = to_3tuple(img_size)
+        self.patch_size = to_3tuple(patch_size)
+        num_patches = calc_patchified_dim(img_size, patch_size)
+        self.num_patches = num_patches
+
+        position = [
+            torch.arange(num_patches[0])[None, :, None, None].repeat(
+                1, 1, num_patches[1], num_patches[2]
+            )
+            / num_patches[0],
+            torch.arange(num_patches[1])[None, None, :, None].repeat(
+                1, num_patches[0], 1, num_patches[2]
+            )
+            / num_patches[1],
+            torch.arange(num_patches[2])[None, None, None, :].repeat(
+                1, num_patches[0], num_patches[1], 1
+            )
+            / num_patches[2],
+        ]
+        position = torch.cat(position, dim=0)[None, ...]
+        position = position.float()
+        position = patchify(position, (1, 1, 1))
+        self.position = nn.Parameter(position, requires_grad=False)
+
+        self.mlp = Mlp(
+            in_features=2 * embed_dim,
+            hidden_features=int(embed_dim * mlp_ratio),
+            out_features=3,
+        )
+
+    def forward(self, encoder_tokens: torch.Tensor, perm_indices, task_ranges, N: int):
+        positions = []
+        for task, task_range in task_ranges.items():
+            # print(f"{task}: {task_range}")
+            num_tokens = task_range[1] - task_range[0]
+            perm_idx = perm_indices[task][:, :num_tokens]
+            position, _ = shuffle_patches(self.position, self.patch_size, perm_idx)
+            positions.append(position)
+        positions = torch.cat(positions, dim=1).squeeze()
+        batch_size = positions.shape[0]
+        num_tokens = positions.shape[1]
+
+        indices = torch.cat(
+            [torch.randperm(num_tokens)[None, :] for _ in range(batch_size)]
+        )
+        # print(indices)
+
+        # print(encoder_tokens.shape)
+
+        positions = positions[torch.arange(batch_size)[:, None], indices, ...]
+        encoder_tokens = encoder_tokens[torch.arange(batch_size)[:, None], indices, ...]
+        embed_dim = encoder_tokens.shape[2]
+
+        # N must be an even number, so we can split it in half
+        # the input describes the number of pairs for which we compute the discrete relative location
+        # but internally it discribes the total number of tokens we use for the computation (i.e. 2 * num_pairs)
+        N = min(2 * (num_tokens // 2), 2 * N)
+        # print(f"{positions.shape=}, {encoder_tokens.shape=}")
+        positions = positions[:, :N, ...]
+        encoder_tokens = encoder_tokens[:, :N, ...]
+
+        # print(f"{positions.shape=}, {encoder_tokens.shape=}")
+        positions = rearrange(positions, "b (x y) c -> b x y c", y=N // 2)
+        distances = (positions[:, 0, :, :] - positions[:, 1, :, :]).norm(dim=-1, p=1)
+
+        encoder_tokens = rearrange(encoder_tokens, "b (x y) c -> b x (y c)", x=N // 2)
+        # print(f"{positions.shape=}, {encoder_tokens.shape=}")
+        mlp_encoder_tokens = self.mlp(encoder_tokens)
+        pred_distances = mlp_encoder_tokens.norm(p=1, dim=-1)
+
+        return pred_distances, distances
+        # print(f"{distances.shape=}, {pred_distances.shape=}")
+
+# =============================================================================
+# CrossAttention and CrossAttentionBlock
+# CrossAttention is taken from MultiMAE code, which is based on timm
+# CrossAttentionBlock is based on Block from timm and adjusted for
+# CrossAttention. It is not the same as the CrossAttentionBlock from timm
+#
+
+
+class CrossAttention(nn.Module):
+    # Copied from MultiMAE code
+    # TODO: Add source of original code
+    def __init__(
+        self,
+        dim,
+        num_heads=8,
+        qkv_bias=False,
+        attn_drop=0.0,
+        proj_drop=0.0,
+        norm_layer=None,
+    ):
+        super().__init__()
+        self.num_heads = num_heads
+        head_dim = dim // num_heads
+        self.scale = head_dim**-0.5
+
+        self.q = nn.Linear(dim, dim, bias=qkv_bias)
+        self.kv = nn.Linear(dim, dim * 2, bias=qkv_bias)
+
+        self.attn_drop = nn.Dropout(attn_drop)
+        self.proj = nn.Linear(dim, dim)
+        self.proj_drop = nn.Dropout(proj_drop)
+
+    def forward(self, x, context):
+        B, N, C = x.shape
+        _, M, _ = context.shape
+
+        q = (
+            self.q(x)
+            .reshape(B, N, self.num_heads, C // self.num_heads)
+            .permute(0, 2, 1, 3)
+        )
+        kv = (
+            self.kv(context)
+            .reshape(B, M, 2, self.num_heads, C // self.num_heads)
+            .permute(2, 0, 3, 1, 4)
+        )
+        k, v = kv[0], kv[1]
+
+        attn = (q @ k.transpose(-2, -1)) * self.scale
+        attn = attn.softmax(dim=-1)
+        attn = self.attn_drop(attn)
+
+        x = (attn @ v).transpose(1, 2).reshape(B, N, -1)
+        x = self.proj(x)
+        x = self.proj_drop(x)
+        return x
+
+
+# Copied Block from timm and lightly adjusted
+class CrossAttentionBlock(nn.Module):
+    def __init__(
+        self,
+        dim: int,
+        num_heads: int,
+        mlp_ratio: float = 4.0,
+        qkv_bias: bool = False,
+        # qk_norm: bool = False,
+        proj_drop: float = 0.0,
+        attn_drop: float = 0.0,
+        init_values: Optional[float] = None,
+        drop_path: float = 0.0,
+        act_layer: nn.Module = nn.GELU,
+        norm_layer: nn.Module = nn.LayerNorm,
+        mlp_layer: nn.Module = Mlp,
+    ) -> None:
+        super().__init__()
+        print("Init CrossAttentionBlock")
+        # self.norm1 = norm_layer(dim)
+        self.query_norm = norm_layer(dim)
+        self.context_norm = norm_layer(dim)
+        # logger.info(f"{self.query_norm=}, {self.context_norm=}")
+
+        self.xattn = CrossAttention(
+            dim,
+            num_heads=num_heads,
+            qkv_bias=qkv_bias,
+            # qk_norm=qk_norm,
+            attn_drop=attn_drop,
+            proj_drop=proj_drop,
+        )
+        self.ls_xattn = (
+            LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
+        )
+        self.drop_xattn = DropPath(drop_path) if drop_path > 0.0 else nn.Identity()
+
+        # self.norm2 = norm_layer(dim)
+        self.mlp_norm = norm_layer(dim)
+        self.mlp = mlp_layer(
+            in_features=dim,
+            hidden_features=int(dim * mlp_ratio),
+            act_layer=act_layer,
+            drop=proj_drop,
+        )
+        self.ls_mlp = (
+            LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
+        )
+        self.drop_mlp = DropPath(drop_path) if drop_path > 0.0 else nn.Identity()
+
+    def forward(self, query: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
+        x = query + self.drop_xattn(
+            self.ls_xattn(
+                self.xattn(self.query_norm(query), self.context_norm(context))
+            )
+        )
+        x = x + self.drop_mlp(self.ls_mlp(self.mlp(self.mlp_norm(x))))
+        return x
