@@ -12,7 +12,18 @@ from timm.models.vision_transformer import Block
 from einops import rearrange
 from functools import partial
 import math
-from models.multimae3d_utils import calc_patchified_dim, patchify, unpatchify, shuffle_patches, unshuffle_patches, build_3d_sincos_position_embedding, build_perceptron_position_embedding, interpolate_pos_embed, DRLoc, CrossAttention, CrossAttentionBlock
+from models.multimae3d_utils import (
+    calc_patchified_dim,
+    patchify,
+    unpatchify,
+    shuffle_patches,
+    unshuffle_patches,
+    build_3d_sincos_position_embedding,
+    build_perceptron_position_embedding,
+    interpolate_pos_embed,
+    CrossAttention,
+    CrossAttentionBlock,
+)
 
 
 # =============================================================================
@@ -153,7 +164,7 @@ class SpatialOutputAdapter(nn.Module):
         if self.enc_embed_dim is not None:
             self.init(enc_embed_dim=enc_embed_dim)
 
-    def init_pos_embed(self): 
+    def init_pos_embed(self):
         if self.has_learnable_embed:
             self.learnable_embed = nn.Parameter(torch.randn(1, 1, self.embed_dim))
 
@@ -173,14 +184,16 @@ class SpatialOutputAdapter(nn.Module):
             raise NotImplementedError(
                 f"pos_embed_type {self.pos_embed_type} not implemented"
             )
-    
-    def init_transformer(self): 
+
+    def init_transformer(self):
         if self.use_x_attn_block:
             logging.info("Using CrossAttentionBlock")
             # my contribution, use CrossAttention for every Attention step
             # in decoder
             if self.depth > 0:
-                dpr = [x.item() for x in torch.linspace(0, self.drop_path_rate, self.depth)]
+                dpr = [
+                    x.item() for x in torch.linspace(0, self.drop_path_rate, self.depth)
+                ]
                 self.blocks = nn.ModuleList(
                     [
                         CrossAttentionBlock(
@@ -221,11 +234,13 @@ class SpatialOutputAdapter(nn.Module):
             )
 
             if self.depth > 0:
-                dpr = [x.item() for x in torch.linspace(0, self.drop_path_rate, self.depth)]
+                dpr = [
+                    x.item() for x in torch.linspace(0, self.drop_path_rate, self.depth)
+                ]
                 self.blocks = nn.Sequential(
                     *[
                         Block(
-                            dim=self.bfloat16embed_dim,
+                            dim=self.embed_dim,
                             num_heads=self.num_heads,
                             mlp_ratio=self.mlp_ratio,
                             qkv_bias=self.qkv_bias,
@@ -238,7 +253,7 @@ class SpatialOutputAdapter(nn.Module):
                     ]
                 )
             else:
-                self.blocks = nn.Identity() 
+                self.blocks = nn.Identity()
 
     def init(self, enc_embed_dim: int):
         self.enc_embed_dim = enc_embed_dim
@@ -257,15 +272,21 @@ class SpatialOutputAdapter(nn.Module):
         # else:
         #     # if task is not in the encoder tokens, all query tokens will be masked
         #     num_selected_tokens = 0
-        num_selected_tokens = task_range[1] - task_range[0] if task_range is not None else 0
-            
-        num_patches = self.num_patches if patchified_dim is None else patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
-        num_masked_tokens = num_patches - num_selected_tokens # put select ratio here
+        num_selected_tokens = (
+            task_range[1] - task_range[0] if task_range is not None else 0
+        )
+
+        num_patches = (
+            self.num_patches
+            if patchified_dim is None
+            else patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
+        )
+        num_masked_tokens = num_patches - num_selected_tokens  # put select ratio here
         if not self.training and self.reconstruct_all_testing:
             reconstruct_rate = 1.0
         else:
             reconstruct_rate = self.reconstruct_rate
-        
+
         num_masked_tokens = int(num_masked_tokens * reconstruct_rate)
 
         batch_size = encoder_tokens.shape[0]
@@ -278,7 +299,13 @@ class SpatialOutputAdapter(nn.Module):
         masked_tokens = self.mask_token.repeat(batch_size, num_masked_tokens, 1)
 
         # apply same positional embedding to all batches in this task
-        pos_embed = self.pos_embed if patchified_dim is None else interpolate_pos_embed(self.pos_embed, self.patchified_dim, patchified_dim)
+        pos_embed = (
+            self.pos_embed
+            if patchified_dim is None
+            else interpolate_pos_embed(
+                self.pos_embed, self.patchified_dim, patchified_dim
+            )
+        )
         batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
 
         # shuffle positional embeddings in the same way as patches
@@ -291,7 +318,9 @@ class SpatialOutputAdapter(nn.Module):
             torch.arange(batch_size)[:, None], perm_idx, ...
         ]
 
-        batch_pos_embed = batch_pos_embed[:, :num_selected_tokens+num_masked_tokens, ...]
+        batch_pos_embed = batch_pos_embed[
+            :, : num_selected_tokens + num_masked_tokens, ...
+        ]
         # the query only uses context tokens specific for this task
         # if task is not in the encoder tokens, all query tokens will be masked
         if task_range is not None:
@@ -372,7 +401,7 @@ class SegmenterOutputAdapter(nn.Module):
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
-        apply_softmax: bool = False, 
+        apply_softmax: bool = False,
         *args,
         **kwargs,
     ):
@@ -398,11 +427,11 @@ class SegmenterOutputAdapter(nn.Module):
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
         )
         self.apply_softmax = apply_softmax
-        self.scale = embed_dim ** -0.5
-        
+        self.scale = embed_dim**-0.5
+
         # =====================================================================
         self.cls_tokens = nn.Parameter(torch.randn(1, num_classes, embed_dim))
-        trunc_normal_(self.cls_tokens, std=.02)
+        trunc_normal_(self.cls_tokens, std=0.02)
 
         # number of values in each patch
         self.dim_patch = (
@@ -411,12 +440,16 @@ class SegmenterOutputAdapter(nn.Module):
             * self.patch_size[2]
             * self.num_classes
         )
-        
-        self.patch_proj = nn.Parameter(self.scale * torch.randn(self.embed_dim, self.embed_dim))
-        self.classes_proj = nn.Parameter(self.scale * torch.randn(self.embed_dim, self.embed_dim))
-        
+
+        self.patch_proj = nn.Parameter(
+            self.scale * torch.randn(self.embed_dim, self.embed_dim)
+        )
+        self.classes_proj = nn.Parameter(
+            self.scale * torch.randn(self.embed_dim, self.embed_dim)
+        )
+
         self.mask_norm = norm_layer(num_classes)
-        
+
         # positional embedding
         if pos_embed_type == "perceptron":
             self.pos_embed = build_perceptron_position_embedding(
@@ -433,7 +466,7 @@ class SegmenterOutputAdapter(nn.Module):
             raise NotImplementedError(
                 f"pos_embed_type {pos_embed_type} not implemented"
             )
-            
+
         # mask token for patches that need to be reconstructed
         self.mask_token = nn.Parameter(torch.randn(1, 1, embed_dim))
         torch.nn.init.normal_(self.mask_token, std=0.02)  # as MAE
@@ -505,9 +538,8 @@ class SegmenterOutputAdapter(nn.Module):
             else:
                 self.blocks = nn.Identity()
 
-
         if self.enc_embed_dim is not None:
-            self.init(enc_embed_dim=enc_embed_dim) 
+            self.init(enc_embed_dim=enc_embed_dim)
 
     def init(self, enc_embed_dim: int):
         self.enc_embed_dim = enc_embed_dim
@@ -520,21 +552,25 @@ class SegmenterOutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
     ):
-        
+
         # task range contains the range in encoder tokens which belong to this task
         if task_range is not None:
             num_selected_tokens = task_range[1] - task_range[0]
         else:
             # if task is not in the encoder tokens, all query tokens will be masked
             num_selected_tokens = 0
-        
-        num_patches = self.num_patches if patchified_dim is None else patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
-        num_masked_tokens = num_patches - num_selected_tokens # put select ratio here
+
+        num_patches = (
+            self.num_patches
+            if patchified_dim is None
+            else patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
+        )
+        num_masked_tokens = num_patches - num_selected_tokens  # put select ratio here
         if not self.training and self.reconstruct_all_testing:
             reconstruct_rate = 1.0
         else:
             reconstruct_rate = self.reconstruct_rate
-        
+
         num_masked_tokens = int(num_masked_tokens * reconstruct_rate)
 
         batch_size = encoder_tokens.shape[0]
@@ -547,9 +583,15 @@ class SegmenterOutputAdapter(nn.Module):
         masked_tokens = self.mask_token.repeat(batch_size, num_masked_tokens, 1)
 
         # apply same positional embedding to all batches in this task
-        pos_embed = self.pos_embed if patchified_dim is None else interpolate_pos_embed(self.pos_embed, self.patchified_dim, patchified_dim)
+        pos_embed = (
+            self.pos_embed
+            if patchified_dim is None
+            else interpolate_pos_embed(
+                self.pos_embed, self.patchified_dim, patchified_dim
+            )
+        )
         batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
-        
+
         # copy cls_tokens for each sample in batch
         cls_tokens = self.cls_tokens.repeat(batch_size, 1, 1)
 
@@ -560,7 +602,9 @@ class SegmenterOutputAdapter(nn.Module):
                 torch.arange(batch_size)[:, None], perm_idx, ...
             ]
 
-        batch_pos_embed = batch_pos_embed[:, :num_selected_tokens+num_masked_tokens, ...]
+        batch_pos_embed = batch_pos_embed[
+            :, : num_selected_tokens + num_masked_tokens, ...
+        ]
         # the query only uses context tokens specific for this task
         # if task is not in the encoder tokens, all query tokens will be masked
         if task_range is not None:
@@ -595,45 +639,49 @@ class SegmenterOutputAdapter(nn.Module):
             x = self.blocks(x)
 
         # split cls token from other tokens
-        cls_seg_feat = x[:, :self.num_classes, ...]
-        patches = x[:, self.num_classes:, ...]            
+        cls_seg_feat = x[:, : self.num_classes, ...]
+        patches = x[:, self.num_classes :, ...]
 
         patches = patches @ self.patch_proj
         cls_seg_feat = cls_seg_feat @ self.classes_proj
-        
+
         patches = patches.norm(dim=-1, keepdim=True)
         cls_seg_feat = cls_seg_feat.norm(dim=-1, keepdim=True)
 
         masks = patches @ cls_seg_feat.transpose(1, 2)
         masks = self.mask_norm(masks)
-        
-        if reconstruct_rate < 1.0: 
+
+        if reconstruct_rate < 1.0:
             zero_mask = torch.zeros(batch_size, 1, self.num_classes)
             zero_mask[:, :, 0] = 1
             num_pred_tokens = masks.shape[1]
             num_missing_tokens = num_patches - num_pred_tokens
             zero_masks = zero_mask.repeat(1, num_missing_tokens, 1)
             masks = torch.cat([masks, zero_masks], dim=1)
-            
+
         masks = masks.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
         # masks = masks.repeat(1, 1, 1, 16, 16, 16)
         if perm_idx is not None:
             masks = unshuffle_patches(masks, perm_idx, patch_size=1)
-        
-        masks = unpatchify(masks, img_size=self.patchified_dim, patch_size=1)
-        
-        masks = torch.functional.F.interpolate(masks, size=self.img_size, mode='trilinear')
-        masks = patchify(masks, patch_size=self.patch_size)
-        if perm_idx is not None: 
-            masks, _ = shuffle_patches(masks, patch_size=self.patch_size, permutations=perm_idx)
 
-        # if self.apply_softmax: 
+        masks = unpatchify(masks, img_size=self.patchified_dim, patch_size=1)
+
+        masks = torch.functional.F.interpolate(
+            masks, size=self.img_size, mode="trilinear"
+        )
+        masks = patchify(masks, patch_size=self.patch_size)
+        if perm_idx is not None:
+            masks, _ = shuffle_patches(
+                masks, patch_size=self.patch_size, permutations=perm_idx
+            )
+
+        # if self.apply_softmax:
         #     masks = masks.softmax(dim=2)
 
         return masks
 
 
-# SETROutputAdapter: 
+# SETROutputAdapter:
 class SETROutputAdapter(nn.Module):
     def __init__(
         self,
@@ -642,7 +690,7 @@ class SETROutputAdapter(nn.Module):
         patch_size: Union[int, Tuple[int, int, int]] = (16, 16, 16),
         enc_embed_dim: Optional[int] = None,
         embed_dim: int = 768,
-        setr_embed_dim: int = 256, 
+        setr_embed_dim: int = 256,
         num_heads: int = 8,  # as MultiMAE
         depth: int = 2,  # as MultiMAE
         mlp_ratio: float = 4.0,
@@ -682,7 +730,7 @@ class SETROutputAdapter(nn.Module):
         )
 
         self.spatial_output_adapter = SpatialOutputAdapter(
-            out_channels=out_channels, 
+            out_channels=out_channels,
             img_size=img_size,
             patch_size=patch_size,
             enc_embed_dim=enc_embed_dim,
@@ -709,40 +757,68 @@ class SETROutputAdapter(nn.Module):
         )
 
         input_module = torch.nn.Sequential(
-            torch.nn.Conv3d(in_channels=embed_dim, out_channels=setr_embed_dim, kernel_size=3, padding=1), 
-            torch.nn.LayerNorm([256, *self.patchified_dim]), 
+            torch.nn.Conv3d(
+                in_channels=embed_dim,
+                out_channels=setr_embed_dim,
+                kernel_size=3,
+                padding=1,
+            ),
+            torch.nn.LayerNorm([256, *self.patchified_dim]),
             torch.nn.ReLU(),
         )
 
-        if isinstance(self.patch_size, tuple) or isinstance(self.patch_size, list): 
-            if all([s == self.patch_size[0] for s in self.patch_size]): 
+        if isinstance(self.patch_size, tuple) or isinstance(self.patch_size, list):
+            if all([s == self.patch_size[0] for s in self.patch_size]):
                 n_upsamples = int(math.log2(self.patch_size[0]))
-            else: 
+            else:
                 raise NotImplementedError
-        elif isinstance(self.patch_size, int): 
+        elif isinstance(self.patch_size, int):
             n_upsamples = int(math.log2(self.patch_size))
-        else: 
-           raise NotImplementedError 
-                            
-        
+        else:
+            raise NotImplementedError
+
         # intermediate modules
         intermediate_modules = [
             torch.nn.Sequential(
-                torch.nn.Conv3d(in_channels=setr_embed_dim, out_channels=setr_embed_dim, kernel_size=3, padding=1), 
-                torch.nn.LayerNorm([256, *[p * 2 ** (i + 1) for p in self.patchified_dim]]), 
+                torch.nn.Conv3d(
+                    in_channels=setr_embed_dim,
+                    out_channels=setr_embed_dim,
+                    kernel_size=3,
+                    padding=1,
+                ),
+                torch.nn.LayerNorm(
+                    [256, *[p * 2 ** (i + 1) for p in self.patchified_dim]]
+                ),
                 torch.nn.ReLU(),
             )
             for i in range(n_upsamples - 2)
         ]
 
         output_module = torch.nn.Sequential(
-            torch.nn.Conv3d(in_channels=setr_embed_dim, out_channels=embed_dim, kernel_size=3, padding=1), 
-            torch.nn.LayerNorm([out_channels, *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim]]), 
+            torch.nn.Conv3d(
+                in_channels=setr_embed_dim,
+                out_channels=embed_dim,
+                kernel_size=3,
+                padding=1,
+            ),
+            torch.nn.LayerNorm(
+                [
+                    out_channels,
+                    *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim],
+                ]
+            ),
             torch.nn.ReLU(),
-            torch.nn.Conv3d(in_channels=setr_embed_dim, out_channels=out_channels, kernel_size=3, padding=1), 
+            torch.nn.Conv3d(
+                in_channels=setr_embed_dim,
+                out_channels=out_channels,
+                kernel_size=3,
+                padding=1,
+            ),
         )
 
-        self.setr_decoder = torch.nn.ModuleList([input_module, *intermediate_modules, output_module])
+        self.setr_decoder = torch.nn.ModuleList(
+            [input_module, *intermediate_modules, output_module]
+        )
 
     def init(self, enc_embed_dim: int):
         self.enc_embed_dim = enc_embed_dim
@@ -755,14 +831,16 @@ class SETROutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
     ):
-        x = self.spatial_output_adapter._process_tokens(encoder_tokens, task_range, perm_idx, patchified_dim)
+        x = self.spatial_output_adapter._process_tokens(
+            encoder_tokens, task_range, perm_idx, patchified_dim
+        )
 
         x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
-        if perm_idx is not None: 
+        if perm_idx is not None:
             x = unshuffle_patches(x, perm_idx, patch_size=1)
         x = unpatchify(x, self.patchified_dim, patch_size=1)
-        
-        for module in self.setr_decoder: 
+
+        for module in self.setr_decoder:
             x = module(x)
             x = torch.functional.F.interpolate(x, scale_factor=2)
 
@@ -770,8 +848,8 @@ class SETROutputAdapter(nn.Module):
         x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
 
         return x
-    
-    
+
+
 class ConvSpatialOutputAdapter(nn.Module):
     def __init__(
         self,
@@ -780,7 +858,7 @@ class ConvSpatialOutputAdapter(nn.Module):
         patch_size: Union[int, Tuple[int, int, int]] = (16, 16, 16),
         enc_embed_dim: Optional[int] = None,
         embed_dim: int = 768,
-        conv_channels: int = 16, 
+        conv_channels: int = 16,
         num_heads: int = 8,  # as MultiMAE
         depth: int = 2,  # as MultiMAE
         mlp_ratio: float = 4.0,
@@ -799,7 +877,7 @@ class ConvSpatialOutputAdapter(nn.Module):
     ):
         super().__init__(*args, **kwargs)
 
-        if reconstruct_rate < 1.0: 
+        if reconstruct_rate < 1.0:
             raise NotImplementedError
 
         # =====================================================================
@@ -823,7 +901,7 @@ class ConvSpatialOutputAdapter(nn.Module):
         )
 
         self.spatial_output_adapter = SpatialOutputAdapter(
-            out_channels=out_channels, 
+            out_channels=out_channels,
             img_size=img_size,
             patch_size=patch_size,
             enc_embed_dim=enc_embed_dim,
@@ -850,10 +928,20 @@ class ConvSpatialOutputAdapter(nn.Module):
         )
 
         self.out_conv = torch.nn.Sequential(
-            torch.nn.Conv3d(in_channels=out_channels, out_channels=conv_channels, kernel_size=3, padding=1), 
-            torch.nn.LayerNorm([conv_channels, *self.img_size]), 
+            torch.nn.Conv3d(
+                in_channels=out_channels,
+                out_channels=conv_channels,
+                kernel_size=3,
+                padding=1,
+            ),
+            torch.nn.LayerNorm([conv_channels, *self.img_size]),
             torch.nn.ReLU(),
-            torch.nn.Conv3d(in_channels=conv_channels, out_channels=out_channels, kernel_size=3, padding=1), 
+            torch.nn.Conv3d(
+                in_channels=conv_channels,
+                out_channels=out_channels,
+                kernel_size=3,
+                padding=1,
+            ),
         )
 
     def init(self, enc_embed_dim: int):
@@ -867,7 +955,9 @@ class ConvSpatialOutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
     ):
-        x = self.spatial_output_adapter.forward(encoder_tokens, task_range, perm_idx, patchified_dim)
+        x = self.spatial_output_adapter.forward(
+            encoder_tokens, task_range, perm_idx, patchified_dim
+        )
         x = unshuffle_patches(x, perm_idx, self.patch_size)
         x = unpatchify(x, self.img_size, self.patch_size)
         x = self.out_conv(x)

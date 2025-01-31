@@ -8,7 +8,8 @@ import torch
 import torch.nn as nn
 from timm.layers.helpers import to_3tuple
 from einops import rearrange
-from timm.models.vision_transformer import Mlp, LayerScale, DropPath
+from timm.models.vision_transformer import Mlp, LayerScale, DropPath, Block
+
 
 def calc_patchified_dim(
     img_size: Union[int, Tuple[int, int, int]],
@@ -75,7 +76,7 @@ def shuffle_patches(
 
 
 def unshuffle_patches(
-    patches: torch.Tensor, perm_idx, patch_size: Union[Tuple[int], int]=None
+    patches: torch.Tensor, perm_idx, patch_size: Union[Tuple[int], int] = None
 ) -> torch.Tensor:
     batch_size = patches.shape[0]
     # patch_size = to_3tuple(patch_size)
@@ -85,9 +86,7 @@ def unshuffle_patches(
 
 
 # Function taken from Johannes Brandt Code
-def build_3d_sincos_position_embedding(
-    grid_size, embed_dim, temperature=10000.0
-):
+def build_3d_sincos_position_embedding(grid_size, embed_dim, temperature=10000.0):
     grid_size = to_3tuple(grid_size)
     h, w, d = grid_size
     grid_h = torch.arange(h, dtype=torch.float32)
@@ -126,12 +125,14 @@ def build_3d_sincos_position_embedding(
     pos_embed.requires_grad = False
     return pos_embed
 
+
 def build_perceptron_position_embedding(num_patches, embed_dim):
     # TODO: Add source: MAEv3 code, slightly altered
     pos_embed = torch.rand([1, num_patches, embed_dim])
     # nn.init.normal_(pos_emb, std=0.5)
     nn.init.normal_(pos_embed, std=0.02)
     return nn.Parameter(pos_embed)
+
 
 def interpolate_pos_embed(
     pos_embed: torch.Tensor,
@@ -140,10 +141,16 @@ def interpolate_pos_embed(
 ):
     if old_grid_size == new_grid_size:
         return pos_embed
-    
+
     old_grid_size = to_3tuple(old_grid_size)
     new_grid_size = to_3tuple(new_grid_size)
-    pos_embed = rearrange(pos_embed, "c (nx ny nz) z -> c nx ny nz z", nx=old_grid_size[0], ny=old_grid_size[1], nz=old_grid_size[2])
+    pos_embed = rearrange(
+        pos_embed,
+        "c (nx ny nz) z -> c nx ny nz z",
+        nx=old_grid_size[0],
+        ny=old_grid_size[1],
+        nz=old_grid_size[2],
+    )
     pos_embed = pos_embed.permute(0, 4, 1, 2, 3)
     pos_embed = torch.nn.functional.interpolate(
         pos_embed,
@@ -155,8 +162,10 @@ def interpolate_pos_embed(
     pos_embed = rearrange(pos_embed, "c nx ny nz z -> c (nx ny nz) z")
     return pos_embed
 
+
 # =============================================================================
 # DRLoc for multiple tasks
+
 
 class DRLoc(nn.Module):
     def __init__(
@@ -241,6 +250,7 @@ class DRLoc(nn.Module):
 
         return pred_distances, distances
         # print(f"{distances.shape=}, {pred_distances.shape=}")
+
 
 # =============================================================================
 # CrossAttention and CrossAttentionBlock

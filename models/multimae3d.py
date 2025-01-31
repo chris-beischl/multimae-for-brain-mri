@@ -8,18 +8,35 @@ import torch
 import torch.nn as nn
 from timm.layers import trunc_normal_
 from timm.layers.helpers import to_3tuple
-from timm.models.vision_transformer import Block, Mlp, LayerScale, DropPath
+from timm.models.vision_transformer import Block
 from einops import rearrange
 from collections import OrderedDict
 from functools import partial
 from omegaconf import OmegaConf
 import math
-from models.multimae3d_utils import calc_patchified_dim, patchify, unpatchify, shuffle_patches, unshuffle_patches, build_3d_sincos_position_embedding, build_perceptron_position_embedding, interpolate_pos_embed, DRLoc, CrossAttention, CrossAttentionBlock
-from models.multimae3d_adapters import PatchedInputAdapter, SpatialOutputAdapter, SegmenterOutputAdapter, SETROutputAdapter, ConvSpatialOutputAdapter
+from models.multimae3d_utils import (
+    calc_patchified_dim,
+    patchify,
+    unpatchify,
+    shuffle_patches,
+    unshuffle_patches,
+    build_3d_sincos_position_embedding,
+    build_perceptron_position_embedding,
+    interpolate_pos_embed,
+    DRLoc,
+)
+from models.multimae3d_adapters import (
+    PatchedInputAdapter,
+    SpatialOutputAdapter,
+    SegmenterOutputAdapter,
+    SETROutputAdapter,
+    ConvSpatialOutputAdapter,
+)
 
 # =============================================================================
 # MultiMAE for 3D data
 # =============================================================================
+
 
 class MultiMAE3D(torch.nn.Module):
     def __init__(
@@ -213,7 +230,7 @@ class MultiMAE3D(torch.nn.Module):
         input_patchified_dim = None
         # Tokenize input for each task
         for task in self.input_adapters:
-    
+
             # Patchify task
             patches = patchify(x[task], self.patch_size)
             # Shuffle patches for masking
@@ -235,9 +252,9 @@ class MultiMAE3D(torch.nn.Module):
             else:
                 if isinstance(mask_ratio, float):
                     num_selected_patches = int((1 - mask_ratio) * num_patches)
-                elif isinstance(mask_ratio, dict): 
+                elif isinstance(mask_ratio, dict):
                     num_selected_patches = int((1 - mask_ratio[task]) * num_patches)
-                else: 
+                else:
                     raise NotImplementedError
 
             # Use the first num_selected_patches of the shuffled patches for selection
@@ -259,8 +276,10 @@ class MultiMAE3D(torch.nn.Module):
             input_img_size = x[task].shape[2:]
             input_patchified_dim = calc_patchified_dim(input_img_size, self.patch_size)
             if input_patchified_dim != self.patchified_dim:
-                pos_embed = interpolate_pos_embed(self.pos_embed, self.patchified_dim, input_patchified_dim)
-            else: 
+                pos_embed = interpolate_pos_embed(
+                    self.pos_embed, self.patchified_dim, input_patchified_dim
+                )
+            else:
                 pos_embed = self.pos_embed
             # repeat pos_emb for each batch element
             batch_pos_embed = pos_embed.repeat(tokens[task].shape[0], 1, 1)
@@ -317,7 +336,11 @@ class MultiMAE3D(torch.nn.Module):
         #     encoder_global_tokens = encoder_tokens[:, : self.num_global_tokens]
 
         # Output adapters
-        patchified_dim = None if input_patchified_dim == self.patchified_dim else input_patchified_dim
+        patchified_dim = (
+            None
+            if input_patchified_dim == self.patchified_dim
+            else input_patchified_dim
+        )
         for task, output_adapter in self.output_adapters.items():
             # num_masked_tokens = masked_patches[task].shape[1]
             task_range = task_ranges[task] if task in task_ranges else None
@@ -327,49 +350,62 @@ class MultiMAE3D(torch.nn.Module):
             )
             # recon_patches = output_patches[:, :num_masked_tokens]
             # reconstructed_patches[task] = recon_patches
-            num_selected_patches = selected_patches[task].shape[1] if task in selected_patches else 0
+            num_selected_patches = (
+                selected_patches[task].shape[1] if task in selected_patches else 0
+            )
             num_masked_patches = output_patches.shape[1] - num_selected_patches
             if task in masked_patches:
-                masked_patches[task] = masked_patches[task][:, :num_masked_patches]  # remove the patches ignored by the decoder
-            
-            if return_as_image: # only for testing, needs full size
+                masked_patches[task] = masked_patches[task][
+                    :, :num_masked_patches
+                ]  # remove the patches ignored by the decoder
+
+            if return_as_image:  # only for testing, needs full size
                 if perm_index is not None:
                     # print(f"has perm_idx")
-                    output_patches = unshuffle_patches(output_patches, perm_index) 
+                    output_patches = unshuffle_patches(output_patches, perm_index)
                 # output_patches = unpatchify(output_patches, self.img_size, self.patch_size)
-                output_patches = unpatchify(output_patches, input_img_size, self.patch_size)
-                
+                output_patches = unpatchify(
+                    output_patches, input_img_size, self.patch_size
+                )
+
             reconstructed_patches[task] = output_patches
-        
+
         if return_as_image:
-            for task in selected_patches: 
+            for task in selected_patches:
                 if task in masked_patches:
                     # print(f"{task} in masked_patches")
-                    patches = torch.cat([selected_patches[task], torch.zeros_like(masked_patches[task])], dim=1)
+                    patches = torch.cat(
+                        [
+                            selected_patches[task],
+                            torch.zeros_like(masked_patches[task]),
+                        ],
+                        dim=1,
+                    )
                     patches = unshuffle_patches(patches, perm_indices[task])
                     # patches = unpatchify(patches, self.img_size, self.patch_size)
                     patches = unpatchify(patches, input_img_size, self.patch_size)
-                    selected_patches[task] = patches # overwrite selected patches with full size image of selected and masked (zeros)
-                else: 
+                    selected_patches[task] = (
+                        patches  # overwrite selected patches with full size image of selected and masked (zeros)
+                    )
+                else:
                     # print(f"{task} NOT in masked_patches")
                     pass
                     # selected_patches[task] = torch.zeros_like(output_patches)
 
-
         if return_as_dict:
             return_dict = {
-                'selected_patches': selected_patches,
-                'masked_patches': masked_patches,
-                'perm_indices': perm_indices,
-                'tokens': tokens,
-                'encoder_tokens': encoder_tokens,
-                'pred_distances': pred_distances if self.num_drloc_pairs > 0 else None,
-                'distances': distances if self.num_drloc_pairs > 0 else None,
-                'task_ranges': task_ranges,
-                'reconstructed_patches': reconstructed_patches,
+                "selected_patches": selected_patches,
+                "masked_patches": masked_patches,
+                "perm_indices": perm_indices,
+                "tokens": tokens,
+                "encoder_tokens": encoder_tokens,
+                "pred_distances": pred_distances if self.num_drloc_pairs > 0 else None,
+                "distances": distances if self.num_drloc_pairs > 0 else None,
+                "task_ranges": task_ranges,
+                "reconstructed_patches": reconstructed_patches,
             }
             return return_dict
-        else: 
+        else:
             return (
                 selected_patches,
                 masked_patches,
@@ -409,7 +445,7 @@ def create_multimae(
     input_tasks: List[str] = None,
     output_tasks: List[str] = None,
     # return_as_image: bool = False,
-    # seg_output_adapter_type: str = "spatial", 
+    # seg_output_adapter_type: str = "spatial",
     **kwargs,
 ):
     # prepare input adpaters
@@ -434,15 +470,16 @@ def create_multimae(
         # return_as_image=return_as_image
     )
 
+
 def instantiate_input_adapters(
-    cfg: OmegaConf, 
+    cfg: OmegaConf,
     img_size: Union[int, Tuple[int, int, int]],
     patch_size: Union[int, Tuple[int, int, int]],
-    input_tasks: List[str] = None, 
+    input_tasks: List[str] = None,
     embed_dim: int = 768,
     input_has_learnable_embed: bool = False,
     **kwawrgs,
-): 
+):
 
     input_tasks = input_tasks or cfg.datasets.sequences_to_use
     input_adapters = []
@@ -456,7 +493,7 @@ def instantiate_input_adapters(
         )
         input_adapters.append((task, adapter))
     return OrderedDict(input_adapters)
-    
+
 
 def instantiate_output_adapters(
     cfg: OmegaConf,
@@ -473,76 +510,15 @@ def instantiate_output_adapters(
     decoder_reconstruct_rate: float = 0.6,
     decoder_reconstruct_all_testing: bool = True,
     use_x_attn_block: bool = True,
-    seg_output_adapter_type: str = "spatial", 
+    seg_output_adapter_type: str = "spatial",
     output_adapter_type: str = "spatial",
     **kwargs,
-):    
+):
     output_tasks = output_tasks or cfg.datasets.sequences_to_use
-    output_adapters = [] 
-    for task in output_tasks: 
+    output_adapters = []
+    for task in output_tasks:
         if task == "seg":
-            if seg_output_adapter_type == "spatial": 
-               adapter = SpatialOutputAdapter(
-                    1 if task != "seg" else num_seg_classes,
-                    img_size,
-                    patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    num_learnable_tokens=decoder_num_learnable_tokens,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                ) 
-            elif seg_output_adapter_type == "segmenter":
-                adapter = SegmenterOutputAdapter(
-                    num_classes=num_seg_classes,
-                    img_size=img_size,
-                    patch_size=patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing, 
-                )
-            elif seg_output_adapter_type == "setr": 
-                adapter = SETROutputAdapter(
-                    out_channels=num_seg_classes, 
-                    img_size=img_size,
-                    patch_size=patch_size,
-                    embed_dim=decoder_embed_dim, 
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,   
-                ) 
-            elif seg_output_adapter_type == "conv_spatial": 
-                adapter = ConvSpatialOutputAdapter(
-                    1 if task != "seg" else num_seg_classes,
-                    img_size,
-                    patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    num_learnable_tokens=decoder_num_learnable_tokens,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                ) 
-            else: 
-                raise NotImplementedError(f"seg_output_adapter_type {seg_output_adapter_type} not implemented")
-        else:
-            if output_adapter_type == "spatial": 
+            if seg_output_adapter_type == "spatial":
                 adapter = SpatialOutputAdapter(
                     1 if task != "seg" else num_seg_classes,
                     img_size,
@@ -557,7 +533,35 @@ def instantiate_output_adapters(
                     reconstruct_rate=decoder_reconstruct_rate,
                     reconstruct_all_testing=decoder_reconstruct_all_testing,
                 )
-            elif output_adapter_type == "conv_spatial": 
+            elif seg_output_adapter_type == "segmenter":
+                adapter = SegmenterOutputAdapter(
+                    num_classes=num_seg_classes,
+                    img_size=img_size,
+                    patch_size=patch_size,
+                    embed_dim=decoder_embed_dim,
+                    num_heads=decoeder_num_heads,
+                    depth=decoder_depth,
+                    has_learnable_embed=decoder_has_learnable_embed,
+                    use_x_attn_block=use_x_attn_block,
+                    pos_embed_type=pos_embed_type,
+                    reconstruct_rate=decoder_reconstruct_rate,
+                    reconstruct_all_testing=decoder_reconstruct_all_testing,
+                )
+            elif seg_output_adapter_type == "setr":
+                adapter = SETROutputAdapter(
+                    out_channels=num_seg_classes,
+                    img_size=img_size,
+                    patch_size=patch_size,
+                    embed_dim=decoder_embed_dim,
+                    num_heads=decoeder_num_heads,
+                    depth=decoder_depth,
+                    has_learnable_embed=decoder_has_learnable_embed,
+                    use_x_attn_block=use_x_attn_block,
+                    pos_embed_type=pos_embed_type,
+                    reconstruct_rate=decoder_reconstruct_rate,
+                    reconstruct_all_testing=decoder_reconstruct_all_testing,
+                )
+            elif seg_output_adapter_type == "conv_spatial":
                 adapter = ConvSpatialOutputAdapter(
                     1 if task != "seg" else num_seg_classes,
                     img_size,
@@ -571,7 +575,42 @@ def instantiate_output_adapters(
                     pos_embed_type=pos_embed_type,
                     reconstruct_rate=decoder_reconstruct_rate,
                     reconstruct_all_testing=decoder_reconstruct_all_testing,
-                ) 
+                )
+            else:
+                raise NotImplementedError(
+                    f"seg_output_adapter_type {seg_output_adapter_type} not implemented"
+                )
+        else:
+            if output_adapter_type == "spatial":
+                adapter = SpatialOutputAdapter(
+                    1 if task != "seg" else num_seg_classes,
+                    img_size,
+                    patch_size,
+                    embed_dim=decoder_embed_dim,
+                    num_heads=decoeder_num_heads,
+                    depth=decoder_depth,
+                    num_learnable_tokens=decoder_num_learnable_tokens,
+                    has_learnable_embed=decoder_has_learnable_embed,
+                    use_x_attn_block=use_x_attn_block,
+                    pos_embed_type=pos_embed_type,
+                    reconstruct_rate=decoder_reconstruct_rate,
+                    reconstruct_all_testing=decoder_reconstruct_all_testing,
+                )
+            elif output_adapter_type == "conv_spatial":
+                adapter = ConvSpatialOutputAdapter(
+                    1 if task != "seg" else num_seg_classes,
+                    img_size,
+                    patch_size,
+                    embed_dim=decoder_embed_dim,
+                    num_heads=decoeder_num_heads,
+                    depth=decoder_depth,
+                    num_learnable_tokens=decoder_num_learnable_tokens,
+                    has_learnable_embed=decoder_has_learnable_embed,
+                    use_x_attn_block=use_x_attn_block,
+                    pos_embed_type=pos_embed_type,
+                    reconstruct_rate=decoder_reconstruct_rate,
+                    reconstruct_all_testing=decoder_reconstruct_all_testing,
+                )
         output_adapters.append((task, adapter))
 
     return OrderedDict(output_adapters)
