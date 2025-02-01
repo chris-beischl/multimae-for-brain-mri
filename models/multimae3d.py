@@ -535,7 +535,7 @@ def instantiate_output_adapters(
                 )
             elif seg_output_adapter_type == "segmenter":
                 adapter = SegmenterOutputAdapter(
-                    num_classes=num_seg_classes,
+                    out_channels=num_seg_classes,
                     img_size=img_size,
                     patch_size=patch_size,
                     embed_dim=decoder_embed_dim,
