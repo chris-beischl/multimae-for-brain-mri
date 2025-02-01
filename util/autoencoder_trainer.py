@@ -8,8 +8,9 @@ from random import randint
 from einops import rearrange
 from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
 # from torchmetrics.segmentation import MeanIoU
-from monai.metrics import PSNRMetric
+from monai.metrics import MeanIoU 
 from torchmetrics import MeanSquaredError, Dice
+from torchmetrics.segmentation import MeanIoU
 
 from util.trainer_base import BaseTrainer
 from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
@@ -129,7 +130,7 @@ class MultiMAETrainer(BaseTrainer):
                 ignore_index=0
                 ), 
                 "ce": CrossEntropyLoss(ignore_index=0), 
-                # "mIoU": MeanIoU(num_classes = self.model.output_adapters.seg.out_channels, ignore_index=0), 
+                "mIoU": MeanIoU(num_classes=self.model.output_adapters.seg.out_channels, include_background=False, input_format='index'), 
             })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:
@@ -249,8 +250,13 @@ class MultiMAETrainer(BaseTrainer):
 
             if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_metrics_every_nth_val) == 0:
                 for name, metric in self.metrics[task].items():
+                    if name == "mIoU":
+                        metric_val = metric(pair[0].argmax(dim=1, keepdim=True).long(), pair[1].long())
+                    else:
+                        metric_val = metric(*pair)
                     # print(f"metric: {name}: metric.device: {metric.device}, pair[0].device: {pair[0].device}, pair[1].device: {pair[1].device}")
-                    self.log(f"val/{name}/{task}", metric(*pair), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])    
+                    # self.log(f"val/{name}/{task}", metric(*pair), on_epoch=True, sync_dist=True,batch_size=pred.shape[0])    
+                    self.log(f"val/{name}/{task}", metric_val, on_epoch=True, sync_dist=True,batch_size=pred.shape[0])    
         
         total_loss, _ = self.loss(pairs) 
         self.log("loss/val", total_loss,on_step=False, on_epoch=True, sync_dist=True,)
@@ -503,7 +509,7 @@ class MultiMAETrainer(BaseTrainer):
         state_dict = self.state_dict()
         model_patchified_dim = self.model.patchified_dim
         
-        checkpoint = torch.load(checkpoint_path, map_location=map_location)
+        checkpoint = torch.load(checkpoint_path, map_location=map_location, weights_only=False)
         checkpoint_state_dict = checkpoint['state_dict']
         checkpoint_model_img_size = checkpoint['hyper_parameters']['model']['model_params']['img_size']
         checkpoint_model_patch_size = checkpoint['hyper_parameters']['model']['model_params']['patch_size']
