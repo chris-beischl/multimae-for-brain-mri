@@ -311,9 +311,10 @@ class SpatialOutputAdapter(nn.Module):
         #     batch_pos_embed = batch_pos_embed[
         #         torch.arange(batch_size)[:, None], perm_idx, ...
         #     ]
-        batch_pos_embed = batch_pos_embed[
-            torch.arange(batch_size)[:, None], perm_idx, ...
-        ]
+        if perm_idx is not None: 
+            batch_pos_embed = batch_pos_embed[
+                torch.arange(batch_size)[:, None], perm_idx, ...
+            ]
 
         batch_pos_embed = batch_pos_embed[
             :, : num_selected_tokens + num_masked_tokens, ...
@@ -508,8 +509,8 @@ class SegmenterOutputAdapter(nn.Module):
         )
 
         # normalize patches cls segmentation features
-        patches = patches.norm(dim=-1, keepdim=True)
-        cls_seg_feat = cls_seg_feat.norm(dim=-1, keepdim=True)
+        patches = patches / patches.norm(dim=-1, keepdim=True)
+        cls_seg_feat = cls_seg_feat / cls_seg_feat.norm(dim=-1, keepdim=True)
 
         # compute segmentation masks
         masks = patches @ cls_seg_feat.transpose(1, 2)
@@ -636,7 +637,7 @@ class SETROutputAdapter(nn.Module):
                 kernel_size=3,
                 padding=1,
             ),
-            torch.nn.LayerNorm([256, *self.patchified_dim]),
+            torch.nn.LayerNorm([self.setr_embed_dim, *self.patchified_dim]),
             torch.nn.ReLU(),
         )
 
@@ -660,7 +661,7 @@ class SETROutputAdapter(nn.Module):
                     padding=1,
                 ),
                 torch.nn.LayerNorm(
-                    [256, *[p * 2 ** (i + 1) for p in self.patchified_dim]]
+                    [self.setr_embed_dim, *[p * 2 ** (i + 1) for p in self.patchified_dim]]
                 ),
                 torch.nn.ReLU(),
             )
@@ -670,13 +671,13 @@ class SETROutputAdapter(nn.Module):
         output_module = torch.nn.Sequential(
             torch.nn.Conv3d(
                 in_channels=self.setr_embed_dim,
-                out_channels=self.embed_dim,
+                out_channels=self.setr_embed_dim,
                 kernel_size=3,
                 padding=1,
             ),
             torch.nn.LayerNorm(
                 [
-                    self.embed_dim,
+                    self.setr_embed_dim,
                     *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim],
                 ]
             ),
@@ -718,7 +719,8 @@ class SETROutputAdapter(nn.Module):
             x = torch.functional.F.interpolate(x, scale_factor=2)
 
         x = patchify(x, self.patch_size)
-        x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
+        if perm_idx is not None: 
+            x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
 
         return x
 
