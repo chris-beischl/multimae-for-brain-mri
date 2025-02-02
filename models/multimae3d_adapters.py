@@ -12,6 +12,7 @@ from timm.models.vision_transformer import Block
 from einops import rearrange
 from functools import partial
 import math
+from pytorch_lightning.utilities.model_summary import LayerSummary
 from models.multimae3d_utils import (
     calc_patchified_dim,
     patchify,
@@ -646,7 +647,8 @@ class SETROutputAdapter(nn.Module):
                 kernel_size=3,
                 padding=1,
             ),
-            torch.nn.LayerNorm([self.setr_embed_dim, *self.patchified_dim]),
+            torch.nn.LayerNorm(self.patchified_dim),
+            # torch.nn.LayerNorm([self.setr_embed_dim, *self.patchified_dim]),
             torch.nn.ReLU(),
         )
 
@@ -670,7 +672,8 @@ class SETROutputAdapter(nn.Module):
                     padding=1,
                 ),
                 torch.nn.LayerNorm(
-                    [self.setr_embed_dim, *[p * 2 ** (i + 1) for p in self.patchified_dim]]
+                    # [self.setr_embed_dim, *[p * 2 ** (i + 1) for p in self.patchified_dim]]
+                    [p * 2 ** (i + 1) for p in self.patchified_dim]
                 ),
                 torch.nn.ReLU(),
             )
@@ -686,7 +689,7 @@ class SETROutputAdapter(nn.Module):
             ),
             torch.nn.LayerNorm(
                 [
-                    self.setr_embed_dim,
+                    # self.setr_embed_dim,
                     *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim],
                 ]
             ),
@@ -702,6 +705,11 @@ class SETROutputAdapter(nn.Module):
         self.setr_decoder = torch.nn.ModuleList(
             [input_module, *intermediate_modules, output_module]
         )
+
+        for module in self.setr_decoder: 
+            layer_summary = LayerSummary(module)
+            print(f"{layer_summary.num_parameters=}")
+
 
     def init(self, enc_embed_dim: int):
         self.enc_embed_dim = enc_embed_dim
