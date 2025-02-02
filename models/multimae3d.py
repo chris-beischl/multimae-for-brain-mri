@@ -512,6 +512,7 @@ def instantiate_output_adapters(
     use_x_attn_block: bool = True,
     seg_output_adapter_type: str = "spatial",
     output_adapter_type: str = "spatial",
+    segmenter_patch_div: int = 1, 
     **kwargs,
 ):
     output_tasks = output_tasks or cfg.datasets.sequences_to_use
@@ -546,6 +547,7 @@ def instantiate_output_adapters(
                     pos_embed_type=pos_embed_type,
                     reconstruct_rate=decoder_reconstruct_rate,
                     reconstruct_all_testing=decoder_reconstruct_all_testing,
+                    segmenter_patch_div=segmenter_patch_div
                 )
             elif seg_output_adapter_type == "setr":
                 adapter = SETROutputAdapter(
