@@ -185,34 +185,6 @@ class MultiMAETrainer(BaseTrainer):
                     target = shuffle_patches(target, patch_size=self.model.patch_size, permutations=perm_indices[task])
                     raise NotImplementedError("Patch-wise dice computation is not implemented yet")
             preds_targets.append((reconstructed, target))
-                    
-        # for task,selected in selected_patches.items():
-        #     if self.only_masked_loss:
-        #         num_selected = selected.shape[1]
-        #         reconstructed = reconstructed_patches[task][:,num_selected:,...]
-        #         target = masked_patches[task]
-        #     else:
-        #         reconstructed = reconstructed_patches[task]
-        #         target = torch.cat([selected,masked_patches[task]],dim=1)
-
-        #     if task == "seg": # actually we can do these operations for all modalities, but let's save time?
-        #         # dice needs 4D input
-        #         if reconstructed.shape[1] == self.model.num_patches:
-        #             # if all patches are reconstructed, transform to image space
-        #             reconstructed = unshuffle_patches(reconstructed,perm_indices[task])
-        #             reconstructed = unpatchify(reconstructed,self.model.img_size,self.model.patch_size)
-        #             target = batch[task]
-        #         else:
-        #             # computing patch-wise dice is suboptimal though
-        #             reconstructed = rearrange(reconstructed,"b l c h w d -> (b l) c h w d")
-        #             target = rearrange(target,"b l c h w d -> (b l) c h w d")
-        
-        #     preds_targets.append((reconstructed,target))
-        
-        # preds_img = torch.cat([v for v in preds_img],dim=0)
-        # targets_img = torch.cat([v for v in targets_img],dim=0)        
-        # preds_seg = preds.get("seg",None)
-        # targets_seg = targets.get("seg",None)
 
         total_loss, _ = self.loss(preds_targets)
 
@@ -305,13 +277,7 @@ class MultiMAETrainer(BaseTrainer):
 
     @staticmethod
     def visualize_reconstructions(inputs:dict, outputs: dict, idx: int, img_size: tuple, patch_size) -> plt.Figure:        
-        # num_modalities = len(outputs)
-        
         input_tasks = list(inputs.keys())
-
-        # for task in input_tasks: 
-            # print(f"{task}: {inputs[task].shape}")
-        
         output_tasks = list(outputs.keys())
         sequences = input_tasks.copy()
         sequences += [seq for seq in output_tasks if seq not in sequences]
@@ -347,163 +313,7 @@ class MultiMAETrainer(BaseTrainer):
                     x.set_xticks([]) 
         return fig      
              
-        # for i,mod in enumerate(outputs):
-            
-        #     ax = axs[i]
-        #     if mod == "seg":
-        #         outputs[mod] = outputs[mod].argmax(dim=1,keepdim=True)
-        #         cmap = "tab20b"
-        #     else:
-        #         cmap = "viridis" 
-                
-        #     # if the selected batch is the last one, the batch_size might be smaller than the batch_size of the dataloader
-        #     # to avoid index out of bounds, we use modulo to get the correct index
-        #     batch_size = inputs[mod].shape[0]
-        #     input_img = inputs[mod][idx % batch_size,0,...,inputs[mod].shape[-1]//2].cpu().numpy()
-        #     recon_img = outputs[mod][idx % batch_size,0,...,outputs[mod].shape[-1]//2].detach().cpu().numpy()
-        #     ax[0].imshow(input_img, cmap=cmap)
-        #     ax[0].set_title(mod)
-        #     ax[1].imshow(recon_img, cmap=cmap)
-        #     ax[1].set_title("reconstructed_" + mod)
-        #     for x in ax:
-        #         x.set_yticklabels([])
-        #         x.set_yticks([])
-        #         x.set_xticklabels([])
-        #         x.set_xticks([])
-
-        # return fig
-
-    def create_model_checkpoints(self, path: str):
-        if not os.path.exists(path):
-            os.makedirs(path)
-
-        # input adapters
-        for task in self.model.input_adapters:
-            adapter = self.model.input_adapters[task]
-            adapter_path = os.path.join(path, f"{task}_input_adapter.pt")
-            torch.save(adapter.state_dict(), adapter_path)
-
-        # save miscellanous model parameters
-        misc = {}
-        misc["num_patches"] = self.model.num_patches
-        misc["patchified_dim"] = self.model.patchified_dim
-        # TODO: add more parameters here
-        misc_path = os.path.join(path, "misc.pt")
-        torch.save(misc, misc_path)
-
-        # encoder
-        encoder_path = os.path.join(path, "encoder.pt")
-        torch.save(self.model.encoder.state_dict(), encoder_path)
-
-        # output adapters
-        for task in self.model.output_adapters:
-            adapter = self.model.output_adapters[task]
-            adapter_path = os.path.join(path, f"{task}_output_adapter.pt")
-            torch.save(adapter.state_dict(), adapter_path)
-
-        if self.model.num_global_tokens > 0:
-            global_token_path = os.path.join(path, "global_tokens.pt")
-            torch.save(self.model.global_tokens, global_token_path)
-
-        pos_emb_path = os.path.join(path, "pos_embed.pt")
-        torch.save(self.model.pos_embed, pos_emb_path)
-
-    @staticmethod
-    def pos_embed_requires_interpolation(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter]):
-        if ("pos_embed" in state_dict) and hasattr(component, "num_patches"):
-            if state_dict["pos_embed"].shape[1] != component.num_patches:
-                return True
-        return False
-    
-    @staticmethod
-    def handle_pos_embed_missmatch(state_dict, component: Union[MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter], misc: dict):
-        if MultiMAETrainer.pos_embed_requires_interpolation(state_dict, component):
-            state_dict["pos_embed"] = interpolate_pos_embed(
-                state_dict["pos_embed"], misc["patchified_dim"], component.patchified_dim
-            )
-            print(f"{type(component)} Interpolated pos_embed to shape {state_dict['pos_embed'].shape}")
-        return state_dict
-    
-    def load_model_checkpoints(self, path: Union[str, Path, Dict[str, str]], load_input_adapters=None, load_output_adapters=None):
-        # if path is string, it represents a directory in which potentially
-        # multiple model files are locatel.
-        if isinstance(path, str) or isinstance(path, Path):
-            tmp = {}
-            for file in os.listdir(path):
-                filename = file.split(".")[0]
-                if isinstance(path, str):
-                    tmp[filename] = os.path.join(path, file)
-                else: 
-                    tmp[filename] = path.joinpath(file)
-            path = tmp
-
-        print(path)
-
-        map_location = None if torch.cuda.is_available() else torch.device("cpu")
-
-        # load misc file: 
-        misc_path = path["misc"]
-        misc = torch.load(misc_path, map_location=map_location)
-
-        # input adapters:
-        for task in self.model.input_adapters:
-            # only load specified input adapters
-            if (
-                load_input_adapters is not None
-                and task not in load_input_adapters
-            ):
-                continue
-            adapter = self.model.input_adapters[task]
-            state_dict = torch.load(path[f"{task}_input_adapter"], map_location=map_location)
-            state_dict = MultiMAETrainer.handle_pos_embed_missmatch(state_dict, adapter, misc)
-            adapter.load_state_dict(state_dict)
-
-        # encoder
-        # encoder_path = os.path.join(path, "encoder.pt")
-        self.model.encoder.load_state_dict(torch.load(path["encoder"], map_location=map_location))
-        # state_dict = torch.load(path["encoder"], map_location=map_location)
-        # state_dict = MultiMAETrainer.handle_pos_embed_missmatch(state_dict, self.model.encoder, misc)
-        # self.model.encoder.load_state_dict(state_dict)
-
-        # output adapters
-        for task in self.model.output_adapters:
-            # only load specified output adapters
-            if (
-                load_output_adapters is not None
-                and task not in load_output_adapters
-            ):
-                continue
-            adapter = self.model.output_adapters[task]
-            state_dict = torch.load(path[f"{task}_output_adapter"], map_location=map_location)
-            state_dict = MultiMAETrainer.handle_pos_embed_missmatch(state_dict, adapter, misc)
-            adapter.load_state_dict(state_dict)
-            
-            # adapter_state_dict = torch.load(
-            #     path[f"{task}_output_adapter"], map_location=map_location
-            # )
-            # for name, param in adapter_state_dict.items():
-            #     if "pos_emb" in name:
-            #         if adapter.pos_embed.shape != param.shape:
-            #             adapter_state_dict[name] = adapter.pos_embed
-            # adapter.load_state_dict(adapter_state_dict)
-
-        pos_embed = torch.load(path["pos_embed"], map_location=map_location)
-        if pos_embed.shape[1] != self.model.num_patches: 
-            pos_embed = interpolate_pos_embed(
-                pos_embed, misc["patchified_dim"], self.model.patchified_dim
-            )
-            print(f"Interpolated pos_embed to shape {pos_embed.shape}")
-        self.model.pos_embed = torch.nn.Parameter(pos_embed, requires_grad=self.model.pos_embed.requires_grad)
-        
-        # if self.model.pos_embed.shape != pos_embed.shape:
-        #     print(
-        #         f"Shape of pos_embed in model: {self.model.pos_embed.shape} and in checkpoint: {pos_embed.shape} do not match. Skipping loading pos_embed."
-        #     )
-        # else:
-        #     self.model.pos_embed = pos_embed
-
-    def better_load_model_checkpoints(self, checkpoint_path: str, load_input_adapters=None, load_output_adapters=None):
-        
+    def load_model_checkpoints(self, checkpoint_path: str, load_input_adapters=None, load_output_adapters=None):    
         map_location = None if torch.cuda.is_available() else torch.device("cpu")
         
         state_dict = self.state_dict()
