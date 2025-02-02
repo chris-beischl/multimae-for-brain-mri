@@ -54,7 +54,7 @@ def train(cfg, train_loader, val_loader):
         # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
         
         # base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
-        base.better_load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
+        base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
         # base = MultiMAETrainer.load_from_checkpoint(
         #     cfg.model.pretrain_path,
         #     # cfg=cfg
@@ -98,7 +98,7 @@ def main(cfg: Config) -> None:
     print(cfg)
     print(f"Has CUDA: {torch.cuda.is_available()}")
     
-    torch.multiprocessing.set_sharing_strategy('file_system') 
+    # torch.multiprocessing.set_sharing_strategy('file_system') 
     
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(cfg)
     train_loader, val_loader, _ = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
