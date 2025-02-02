@@ -77,6 +77,9 @@ class MultiMAEBaseTrainer(BaseTrainer):
     def __init__(self, cfg): 
         super().__init__(cfg)
         
+        self._get_loss()
+        self._get_model()
+        
         self.input_tasks = cfg.model.model_params.input_tasks if "input_tasks" in cfg.model.model_params else cfg.datasets.sequences_to_use
         self.output_tasks = cfg.model.model_params.output_tasks if "output_tasks" in cfg.model.model_params else cfg.datasets.sequences_to_use
         

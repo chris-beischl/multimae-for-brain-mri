@@ -12,7 +12,7 @@ from monai.metrics import MeanIoU
 from torchmetrics import MeanSquaredError, Dice
 from torchmetrics.segmentation import MeanIoU
 
-from util.trainer_base import BaseTrainer
+from util.trainer_base import BaseTrainer, MultiMAEBaseTrainer
 from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
 from loss.crossentropyloss import CrossEntropyLoss
 
@@ -93,24 +93,13 @@ class AutoEncoderTrainer(BaseTrainer):
 
 
 
-class MultiMAETrainer(BaseTrainer):
+# class MultiMAETrainer(BaseTrainer):
+class MultiMAETrainer(MultiMAEBaseTrainer):
     def __init__(self, cfg):
         super().__init__(cfg)
-        
-        self.input_tasks = cfg.model.model_params.input_tasks if "input_tasks" in cfg.model.model_params else cfg.datasets.sequences_to_use
-        self.output_tasks = cfg.model.model_params.output_tasks if "output_tasks" in cfg.model.model_params else cfg.datasets.sequences_to_use
-        
-        self._get_loss()
-        self._get_model()
+
         self._get_metrics()
         self.save_hyperparameters(cfg,ignore="model")
-
-    def _get_model(self):
-        self.model = create_multimae(
-            self.cfg,
-            **self.cfg.model.model_params
-            )
-        self.only_masked_loss = self.cfg.model.only_masked_loss
 
     def _get_metrics(self):
         
@@ -313,39 +302,3 @@ class MultiMAETrainer(BaseTrainer):
                     x.set_xticks([]) 
         return fig      
              
-    def load_model_checkpoints(self, checkpoint_path: str, load_input_adapters=None, load_output_adapters=None):    
-        map_location = None if torch.cuda.is_available() else torch.device("cpu")
-        
-        state_dict = self.state_dict()
-        model_patchified_dim = self.model.patchified_dim
-        
-        checkpoint = torch.load(checkpoint_path, map_location=map_location, weights_only=False)
-        checkpoint_state_dict = checkpoint['state_dict']
-        checkpoint_model_img_size = checkpoint['hyper_parameters']['model']['model_params']['img_size']
-        checkpoint_model_patch_size = checkpoint['hyper_parameters']['model']['model_params']['patch_size']
-        checkpoint_patchified_dim = calc_patchified_dim(checkpoint_model_img_size, checkpoint_model_patch_size)
-        
-        def check_and_interpolate_pos_embed(pos_embed): 
-            if not model_patchified_dim == checkpoint_patchified_dim:
-                pos_embed = interpolate_pos_embed(pos_embed, checkpoint_patchified_dim, model_patchified_dim)
-            return pos_embed
-        
-        exclude_loading = ["pos_embed"]
-        exclude_loading += [] if load_input_adapters is None else ["input_adapters"]
-        exclude_loading += [] if load_output_adapters is None else ["output_adapters"]
-        
-        for key in checkpoint_state_dict.keys(): 
-            if not any([ex in key for ex in exclude_loading]):
-                state_dict[key] = checkpoint_state_dict[key]
-            elif ("input_adapters" in key) and (load_input_adapters is not None):
-                if any([adapter in key for adapter in load_input_adapters]):
-                    state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key]) if "pos_embed" in key else checkpoint_state_dict[key]
-            elif ("output_adapters" in key) and (load_output_adapters is not None):
-                if any([adapter in key for adapter in load_output_adapters]):
-                    state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key]) if "pos_embed" in key else checkpoint_state_dict[key]
-            elif "pos_embed" in key:
-                state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key])
-            else: 
-                raise ValueError(f"Key {key} not found in model state dict") 
-    
-        self.load_state_dict(state_dict)
