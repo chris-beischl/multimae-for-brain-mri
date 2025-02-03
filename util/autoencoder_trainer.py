@@ -10,7 +10,7 @@ from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoise
 # from torchmetrics.segmentation import MeanIoU
 from monai.metrics import MeanIoU 
 from torchmetrics import MeanSquaredError, Dice
-from torchmetrics.segmentation import MeanIoU
+# from torchmetrics.segmentation import MeanIoU
 
 from util.trainer_base import BaseTrainer, MultiMAEBaseTrainer
 from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
@@ -119,7 +119,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
                 ignore_index=0
                 ), 
                 "ce": CrossEntropyLoss(ignore_index=0), 
-                "mIoU": MeanIoU(num_classes=self.model.output_adapters.seg.out_channels, include_background=False, input_format='index'), 
+                # "mIoU": MeanIoU(num_classes=self.model.output_adapters.seg.out_channels, include_background=False, input_format='index'), 
             })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:
