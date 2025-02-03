@@ -456,6 +456,7 @@ def create_multimae(
     # prepare input adpaters
     input_adapters = instantiate_input_adapters(cfg, **cfg.model.model_params)
     output_adapters = instantiate_output_adapters(cfg, **cfg.model.model_params)
+    input_tasks = input_tasks or cfg.datasets.sequences_to_use
 
     if isinstance(mask_ratio, float):
         mask_ratio = {task: mask_ratio for task in input_tasks}
