@@ -121,7 +121,7 @@ class TrainParamsConfig:
     gradient_clip_val: float = 0.0
     gradient_clip_algorithm: str ="norm"
     profiler: Optional[str] = None
-    
+    freeze_weights: Optional[List[str]] = None 
     
 @dataclass
 class TestParamsConfig:

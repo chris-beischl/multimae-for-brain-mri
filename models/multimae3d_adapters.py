@@ -12,7 +12,7 @@ from timm.models.vision_transformer import Block
 from einops import rearrange
 from functools import partial
 import math
-from pytorch_lightning.utilities.model_summary import LayerSummary
+# from pytorch_lightning.utilities.model_summary import LayerSummary
 from models.multimae3d_utils import (
     calc_patchified_dim,
     patchify,
@@ -706,9 +706,9 @@ class SETROutputAdapter(nn.Module):
             [input_module, *intermediate_modules, output_module]
         )
 
-        for module in self.setr_decoder: 
-            layer_summary = LayerSummary(module)
-            print(f"{layer_summary.num_parameters=}")
+        # for module in self.setr_decoder: 
+        #     layer_summary = LayerSummary(module)
+        #     print(f"{layer_summary.num_parameters=}")
 
 
     def init(self, enc_embed_dim: int):

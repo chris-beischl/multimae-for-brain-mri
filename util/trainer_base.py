@@ -132,3 +132,24 @@ class MultiMAEBaseTrainer(BaseTrainer):
                 raise ValueError(f"Key {key} not found in model state dict") 
     
         self.load_state_dict(state_dict)
+
+    def freeze_weights(self, parts: list): 
+        # parts can contain:
+        # - input_adapters
+        # - input_pos_embed
+        # - encoder
+        # - output_adapters
+        #
+        # TODO: add more granular, e.g. which input_adapters and output_adapters
+        for part in parts: 
+            if part == "input_adapters": 
+                for param in self.model.input_adapters.parameters(): 
+                    param.requires_grad = False
+            if part == "input_pos_embed": 
+                self.model.pos_embed.requires_grad = False
+            if part == "encoder": 
+                for param in self.model.encoder.parameters(): 
+                    param.requires_grad = False
+            if part == "output_adapters": 
+                for param in self.model.parameters(): 
+                    param.requires_grad = False

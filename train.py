@@ -60,6 +60,9 @@ def train(cfg, train_loader, val_loader):
         #     # cfg=cfg
         # )
 
+    if "freeze_weights" in cfg.training and cfg.training.freeze_weights is not None: 
+        base.freeze_weights(cfg.training.freeze_weights)
+
     log_path = cfg.general.log_pth
     model_checkpoints = [
             ModelCheckpoint(
