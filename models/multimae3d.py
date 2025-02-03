@@ -31,6 +31,7 @@ from models.multimae3d_adapters import (
     SegmenterOutputAdapter,
     SETROutputAdapter,
     ConvSpatialOutputAdapter,
+    PatchConvSpatialOutputAdapter, 
 )
 
 # =============================================================================
@@ -204,6 +205,7 @@ class MultiMAE3D(torch.nn.Module):
         return_as_image: bool = False,
         # return_as_dict: bool = True,
         return_as_dict: bool = False,
+        only_encode: bool = False,
     ):
         # 1. Patchify input for each task
         # 2. Mask patches for each task (store perm and mask for each task)
@@ -321,6 +323,9 @@ class MultiMAE3D(torch.nn.Module):
         # =====================================================================
         # Pass through transformer
         encoder_tokens = self.encoder(input_tokens)
+
+        if only_encode: 
+            return encoder_tokens
 
         # =====================================================================
         # Pass through DRLoc if needed
@@ -563,8 +568,9 @@ def instantiate_output_adapters(
                     reconstruct_rate=decoder_reconstruct_rate,
                     reconstruct_all_testing=decoder_reconstruct_all_testing,
                 )
-            elif seg_output_adapter_type == "conv_spatial":
-                adapter = ConvSpatialOutputAdapter(
+            elif seg_output_adapter_type in ["conv_spatial", "patch_conv_spatial"]:
+                adapter_class = ConvSpatialOutputAdapter if output_adapter_type == "conv_spatial" else PatchConvSpatialOutputAdapter
+                adapter = adapter_class(
                     1 if task != "seg" else num_seg_classes,
                     img_size,
                     patch_size,
@@ -598,8 +604,9 @@ def instantiate_output_adapters(
                     reconstruct_rate=decoder_reconstruct_rate,
                     reconstruct_all_testing=decoder_reconstruct_all_testing,
                 )
-            elif output_adapter_type == "conv_spatial":
-                adapter = ConvSpatialOutputAdapter(
+            elif output_adapter_type in ["conv_spatial", "patch_conv_spatial"]:
+                adapter_class = ConvSpatialOutputAdapter if output_adapter_type == "conv_spatial" else PatchConvSpatialOutputAdapter
+                adapter = adapter_class(
                     1 if task != "seg" else num_seg_classes,
                     img_size,
                     patch_size,

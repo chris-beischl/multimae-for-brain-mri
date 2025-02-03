@@ -851,6 +851,129 @@ class ConvSpatialOutputAdapter(nn.Module):
         x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
 
         return x
+    
+
+class PatchConvSpatialOutputAdapter(nn.Module):
+    def __init__(
+        self,
+        out_channels: int,
+        img_size: Union[int, Tuple[int, int, int]] = (224, 224, 160),
+        patch_size: Union[int, Tuple[int, int, int]] = (16, 16, 16),
+        enc_embed_dim: Optional[int] = None,
+        embed_dim: int = 768,
+        conv_channels: int = 16,
+        num_heads: int = 8,  # as MultiMAE
+        depth: int = 2,  # as MultiMAE
+        mlp_ratio: float = 4.0,
+        qkv_bias: bool = True,  # as MultiMAE
+        drop_path_rate: float = 0.0,  # as MultiMAE
+        attn_drop_rate: float = 0.0,  # as MultiMAE
+        norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
+        use_x_attn_block: bool = False,
+        num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
+        has_learnable_embed: bool = False,
+        pos_embed_type: str = "perceptron",
+        reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
+        reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
+        *args,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        if reconstruct_rate < 1.0:
+            raise NotImplementedError
+
+        # =====================================================================
+        # store additional parameters here:
+        self.out_channels = out_channels
+        self.img_size = to_3tuple(img_size)
+        self.patch_size = to_3tuple(patch_size)
+        self.enc_embed_dim = enc_embed_dim
+        self.embed_dim = embed_dim
+        self.conv_channels = conv_channels
+        self.num_heads = num_heads
+        self.depth = depth
+        self.reconstruct_rate = reconstruct_rate
+        self.reconstruct_all_testing = reconstruct_all_testing
+        self.use_x_attn_block = use_x_attn_block
+        self.num_learnable_tokens = num_learnable_tokens
+        self.has_learnable_embed = has_learnable_embed
+        self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
+        self.num_patches = (
+            self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
+        )
+
+        self.spatial_output_adapter = SpatialOutputAdapter(
+            out_channels=out_channels,
+            img_size=img_size,
+            patch_size=patch_size,
+            enc_embed_dim=enc_embed_dim,
+            embed_dim=embed_dim,
+            num_heads=num_heads,
+            depth=depth,
+            mlp_ratio=mlp_ratio,
+            qkv_bias=qkv_bias,
+            drop_path_rate=drop_path_rate,
+            attn_drop_rate=attn_drop_rate,
+            norm_layer=norm_layer,
+            use_x_attn_block=use_x_attn_block,
+            num_learnable_tokens=num_learnable_tokens,
+            has_learnable_embed=has_learnable_embed,
+            pos_embed_type=pos_embed_type,
+            reconstruct_rate=reconstruct_rate,
+            reconstruct_all_testing=reconstruct_all_testing,
+        )
+
+        self.out_conv = torch.nn.Sequential(
+            torch.nn.ConvTranspose3d(
+                in_channels=embed_dim,
+                out_channels=conv_channels,
+                kernel_size=self.patch_size,
+                padding=0,
+            ),
+            # torch.nn.LayerNorm([conv_channels, *self.img_size]),
+            torch.nn.LayerNorm(self.patch_size),
+            torch.nn.ReLU(),
+            torch.nn.Conv3d(
+                in_channels=conv_channels,
+                out_channels=out_channels,
+                kernel_size=3,
+                padding=1,
+            ),
+        )
+
+    def init(self, enc_embed_dim: int):
+        self.enc_embed_dim = enc_embed_dim
+        self.spatial_output_adapter.init(enc_embed_dim)
+
+    def forward(
+        self,
+        encoder_tokens,
+        task_range: Optional[Tuple[int, int]],
+        perm_idx: Optional[torch.Tensor],
+        patchified_dim: Tuple[int, int, int] = None,
+    ):
+        print(f"PatchConvSpatialAdapter start forward")
+        x = self.spatial_output_adapter._process_tokens(
+            encoder_tokens, task_range, perm_idx, patchified_dim
+        )
+        
+        print(f"PatchConvSpatialAdapter after _process_tokens")
+        # ConvTranspose3d can only take tensors with 4 or 5 dimensions, not 6
+        # therefore we treat each combination of batch and token as its own 
+        # batch. 
+        batch_size = x.shape[0]
+        
+        x = rearrange(x, "b t c -> (b t) c")
+        print(f"PatchConvSpatialAdapter after rearrange to '(b t) c'")
+        x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
+        print(f"PatchConvSpatialAdapter after unsqueeze")
+        x = self.out_conv(x)
+        print(f"PatchConvSpatialAdapter after out_conv")
+        x = rearrange(x, "(b t) c x y z-> b t c x y z", b=batch_size)
+        print(f"PatchConvSpatialAdapter after rarrange back")
+
+        return x
 
 
 # TODO: find a UNETR-inspired implementation that does not require the input 
