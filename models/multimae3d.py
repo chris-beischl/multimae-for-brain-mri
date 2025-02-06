@@ -24,6 +24,7 @@ from models.multimae3d_utils import (
     build_perceptron_position_embedding,
     interpolate_pos_embed,
     DRLoc,
+    generate_dirichlet_masked
 )
 from models.multimae3d_adapters import (
     PatchedInputAdapter,
@@ -51,6 +52,8 @@ class MultiMAE3D(torch.nn.Module):
         embed_dim: int = 768,
         num_heads: int = 12,
         depth: int = 12,
+        use_dirichlet: bool = False, 
+        dirichlet_alpha: float = 1.0, 
         mlp_ratio: float = 4.0,
         pos_embed_type: str = "perceptron",  # TODO: add other positional embedding types
         qkv_bias: bool = True,  # as MultiMAE
@@ -82,6 +85,8 @@ class MultiMAE3D(torch.nn.Module):
         self.embed_dim = embed_dim
         self.num_heads = num_heads
         self.depth = depth
+        self.use_dirichlet = use_dirichlet
+        self.dirichlet_alpha = dirichlet_alpha
         self.mlp_ratio = mlp_ratio
         self.mask_ratio = mask_ratio
         self.pos_embed_type = pos_embed_type
@@ -203,6 +208,8 @@ class MultiMAE3D(torch.nn.Module):
         mask_ratio: Union[float, Dict[str, float]] = None,
         permutations: Dict[str, torch.Tensor] = None,
         return_as_image: bool = False,
+        use_dirichlet: bool = False,
+        dirichlet_alpha: float = None, 
         # return_as_dict: bool = True,
         return_as_dict: bool = False,
         only_encode: bool = False,
@@ -231,6 +238,16 @@ class MultiMAE3D(torch.nn.Module):
         input_img_size = None
         input_patchified_dim = None
         # Tokenize input for each task
+        use_dirichlet = self.use_dirichlet if use_dirichlet is None else use_dirichlet
+
+        if use_dirichlet: 
+            mask_ratio = mask_ratio or self.mask_ratio
+            if isinstance(mask_ratio, dict): 
+                raise NotImplementedError
+            dirichlet_alpha = dirichlet_alpha or self.dirichlet_alpha
+            dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
+            mask_ratio = {k: dirichlet_mask_ratio[i] for i, k in enumerate(self.input_adapters.keys())}
+        
         for task in self.input_adapters:
 
             # Patchify task
@@ -248,6 +265,8 @@ class MultiMAE3D(torch.nn.Module):
             # Compute number of selected (kept) patches
             batch_size = patches.shape[0]
             num_patches = patches.shape[1]
+            
+
             if mask_ratio is None:
                 mr = self.mask_ratio.get(task, mask_ratio)
                 num_selected_patches = int((1 - mr) * num_patches)
@@ -436,6 +455,8 @@ def create_multimae(
     pos_embed_type: str = "perceptron",
     depth: int = 12,
     num_heads: int = 12,
+    use_dirichlet: bool = False, 
+    dirichlet_alpha: float = 1.0, 
     # input_has_learnable_embed: bool = False,
     # decoder_depth: int = 3,
     # decoder_num_heads: int = 12,
@@ -473,6 +494,8 @@ def create_multimae(
         num_global_tokens=num_global_tokens,
         pos_embed_type=pos_embed_type,
         num_drloc_pairs=num_drloc_pairs,
+        use_dirichlet=use_dirichlet, 
+        dirichlet_alpha=dirichlet_alpha,
         # return_as_image=return_as_image
     )
 

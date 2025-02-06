@@ -6,10 +6,18 @@ from typing import Union, List, Tuple, Dict, Optional
 
 import torch
 import torch.nn as nn
+from torch.distributions import Dirichlet
 from timm.layers.helpers import to_3tuple
 from einops import rearrange
 from timm.models.vision_transformer import Mlp, LayerScale, DropPath, Block
 
+def generate_dirichlet_masked(num_input_tasks: int, alpha, mask_ratio): 
+    assert mask_ratio >= (1 - 1/ num_input_tasks), "selected ratio * num_input_tasks > 1 -> Could oversample single distribution"
+    dirichlet = Dirichlet(torch.tensor([float(alpha)] * num_input_tasks))
+    selected_ratio = 1 - mask_ratio
+    total_selected = selected_ratio * num_input_tasks
+    selected = total_selected * dirichlet.sample()
+    return 1 - selected
 
 def calc_patchified_dim(
     img_size: Union[int, Tuple[int, int, int]],
