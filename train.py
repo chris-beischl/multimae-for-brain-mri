@@ -101,7 +101,7 @@ def main(cfg: Config) -> None:
     print(cfg)
     print(f"Has CUDA: {torch.cuda.is_available()}")
     
-    # torch.multiprocessing.set_sharing_strategy('file_system') 
+    torch.multiprocessing.set_sharing_strategy('file_system') 
     
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(cfg)
     train_loader, val_loader, _ = get_dataloaders(cfg, train_val_data, test_data, train_transforms, test_transforms)
