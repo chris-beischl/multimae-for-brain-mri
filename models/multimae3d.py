@@ -24,7 +24,8 @@ from models.multimae3d_utils import (
     build_perceptron_position_embedding,
     interpolate_pos_embed,
     DRLoc,
-    generate_dirichlet_masked
+    generate_dirichlet_masked,
+    sample_random_key,
 )
 from models.multimae3d_adapters import (
     PatchedInputAdapter,
@@ -33,6 +34,7 @@ from models.multimae3d_adapters import (
     SETROutputAdapter,
     ConvSpatialOutputAdapter,
     PatchConvSpatialOutputAdapter, 
+    LinearOutputAdapter, 
 )
 
 # =============================================================================
@@ -53,6 +55,7 @@ class MultiMAE3D(torch.nn.Module):
         num_heads: int = 12,
         depth: int = 12,
         use_dirichlet: bool = False, 
+        leave_one_out: bool = False, 
         dirichlet_alpha: float = 1.0, 
         mlp_ratio: float = 4.0,
         pos_embed_type: str = "perceptron",  # TODO: add other positional embedding types
@@ -68,6 +71,7 @@ class MultiMAE3D(torch.nn.Module):
         super().__init__(*args, **kwargs)
 
         # =====================================================================
+        # assertions
         # Input and output adapters need to have fixed order to guarantee
         # correct tokenization and concatenation of tokens
         assert isinstance(
@@ -87,6 +91,7 @@ class MultiMAE3D(torch.nn.Module):
         self.depth = depth
         self.use_dirichlet = use_dirichlet
         self.dirichlet_alpha = dirichlet_alpha
+        self.leave_one_out = leave_one_out
         self.mlp_ratio = mlp_ratio
         self.mask_ratio = mask_ratio
         self.pos_embed_type = pos_embed_type
@@ -208,8 +213,9 @@ class MultiMAE3D(torch.nn.Module):
         mask_ratio: Union[float, Dict[str, float]] = None,
         permutations: Dict[str, torch.Tensor] = None,
         return_as_image: bool = False,
-        use_dirichlet: bool = False,
+        use_dirichlet: bool = None,
         dirichlet_alpha: float = None, 
+        leave_one_out: bool = None, 
         # return_as_dict: bool = True,
         return_as_dict: bool = False,
         only_encode: bool = False,
@@ -239,14 +245,24 @@ class MultiMAE3D(torch.nn.Module):
         input_patchified_dim = None
         # Tokenize input for each task
         use_dirichlet = self.use_dirichlet if use_dirichlet is None else use_dirichlet
+        leave_one_out = self.leave_one_out if leave_one_out is None else leave_one_out
+        if isinstance(self.mask_ratio, dict):
+            mask_ratio = self.mask_ratio.copy() if mask_ratio is None else mask_ratio
+        else: 
+            mask_ratio = self.mask_ratio if mask_ratio is None else mask_ratio
 
         if use_dirichlet: 
-            mask_ratio = mask_ratio or self.mask_ratio
             if isinstance(mask_ratio, dict): 
                 raise NotImplementedError
-            dirichlet_alpha = dirichlet_alpha or self.dirichlet_alpha
+            dirichlet_alpha = self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
             dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
             mask_ratio = {k: dirichlet_mask_ratio[i] for i, k in enumerate(self.input_adapters.keys())}
+        
+        if leave_one_out: 
+            loo_key = sample_random_key(self.input_adapters)
+            if isinstance(mask_ratio, float): 
+                mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
+            mask_ratio[loo_key] = 1.0
         
         for task in self.input_adapters:
 
@@ -457,6 +473,7 @@ def create_multimae(
     num_heads: int = 12,
     use_dirichlet: bool = False, 
     dirichlet_alpha: float = 1.0, 
+    leave_one_out: bool = False,
     # input_has_learnable_embed: bool = False,
     # decoder_depth: int = 3,
     # decoder_num_heads: int = 12,
@@ -477,10 +494,10 @@ def create_multimae(
     # prepare input adpaters
     input_adapters = instantiate_input_adapters(cfg, **cfg.model.model_params)
     output_adapters = instantiate_output_adapters(cfg, **cfg.model.model_params)
-    input_tasks = input_tasks or cfg.datasets.sequences_to_use
+    # input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
 
-    if isinstance(mask_ratio, float):
-        mask_ratio = {task: mask_ratio for task in input_tasks}
+    # if isinstance(mask_ratio, float):
+    #     mask_ratio = {task: mask_ratio for task in input_tasks}
 
     return MultiMAE3D(
         input_adapters=input_adapters,
@@ -496,6 +513,7 @@ def create_multimae(
         num_drloc_pairs=num_drloc_pairs,
         use_dirichlet=use_dirichlet, 
         dirichlet_alpha=dirichlet_alpha,
+        leave_one_out=leave_one_out, 
         # return_as_image=return_as_image
     )
 
@@ -510,7 +528,7 @@ def instantiate_input_adapters(
     **kwawrgs,
 ):
 
-    input_tasks = input_tasks or cfg.datasets.sequences_to_use
+    input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
     input_adapters = []
     for task in input_tasks:
         adapter = PatchedInputAdapter(
@@ -542,11 +560,15 @@ def instantiate_output_adapters(
     seg_output_adapter_type: str = "spatial",
     output_adapter_type: str = "spatial",
     segmenter_patch_div: int = 1, 
+    classifier: Optional[str] = None, 
+    num_classes: Optional[str] = None, 
     **kwargs,
 ):
-    output_tasks = output_tasks or cfg.datasets.sequences_to_use
+    print(output_tasks)
+    output_tasks = output_tasks if output_tasks is not None else cfg.datasets.sequences_to_use
     output_adapters = []
     for task in output_tasks:
+        print(task)
         if task == "seg":
             if seg_output_adapter_type == "spatial":
                 adapter = SpatialOutputAdapter(
@@ -645,5 +667,13 @@ def instantiate_output_adapters(
                     reconstruct_all_testing=decoder_reconstruct_all_testing,
                 )
         output_adapters.append((task, adapter))
+    if classifier == 'linear': 
+        print(f"classifier")
+        assert num_classes is not None, "classification adapter requires number of classes specified"
+        adapter = LinearOutputAdapter(
+            num_classes=num_classes, 
+        )
+        output_adapters.append(('label', adapter))
+    print(f"Output Adapters: {[adapter[0] for adapter in output_adapters]}")
 
     return OrderedDict(output_adapters)

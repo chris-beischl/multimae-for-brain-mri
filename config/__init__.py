@@ -19,6 +19,7 @@ class GeneralConfig:
     seed: int = 0
     log_pth: Path = Path("./logs")
     run_id: Optional[str] = None
+    training_type: str = "autoencoder"
 
 
 # @dataclass

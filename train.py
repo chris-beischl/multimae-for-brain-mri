@@ -10,7 +10,7 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
-from util import init_experiment, wandblogger, MultiMAETrainer
+from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassificationTrainer
 from util.multimae_checkpoint import MultiMAECheckpoint
 
 print("finished importing.") 
@@ -19,8 +19,13 @@ load_config_store()
 
 def train(cfg, train_loader, val_loader):
     
-
-    base = MultiMAETrainer(cfg)
+    if 'training_type' not in cfg.general or cfg.general.training_type == 'autoencoder': 
+        base = MultiMAETrainer(cfg)
+    elif cfg.general.training_type == 'classifier': 
+        base = MultiMAEClassificationTrainer(cfg)
+    else: 
+        raise NotImplementedError
+    
     trainer_opts = {
         "max_epochs": cfg.training.num_epochs,
         # "log_every_n_steps": ceil(len(train_loader) / max(1,cfg.general.gpus)),

@@ -1051,4 +1051,48 @@ class UNETROutputAdapter(nn.Module):
         self.enc_embed_dim = enc_embed_dim
         self.spatial_output_adapter.init(enc_embed_dim)
         
-    
+
+class LinearOutputAdapter(nn.Module): 
+    def __init__(
+        self,
+        num_classes: int, 
+        enc_embed_dim: Optional[int] = None,
+        norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
+        init_scale: float = 1.0, 
+        *args,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+        
+        self.num_classes = num_classes
+        self.enc_embed_dim = enc_embed_dim
+        self.norm_layer = norm_layer
+        self.init_scale = init_scale  # copied from MultiMAE code
+        
+        if enc_embed_dim is not None: 
+            self.init(enc_embed_dim=enc_embed_dim)
+            
+    def init(self, enc_embed_dim: int): 
+        self.enc_embed_dim = enc_embed_dim
+        
+        self.norm = self.norm_layer(enc_embed_dim)
+        self.head = nn.Linear(enc_embed_dim, self.num_classes) if self.num_classes > 0 else nn.Identity()
+        
+        self.apply(self._init_weights)
+        self.head.weight.data.mul_(self.init_scale)
+        self.head.bias.data.mul_(self.init_scale)
+        
+    def _init_weights(self, m): 
+        if isinstance(m, nn.Linear): 
+            trunc_normal_(m.weight, std=0.02)
+            if m.bias is not None: 
+                nn.init.constant_(m.bias, 0)
+        elif isinstance(m, nn.LayerNorm): 
+            nn.init.constant_(m.bias, 0)
+            nn.init.constant_(m.weight, 1.0)
+            
+    def forward(self, encoder_tokens: torch.Tensor, *args, **kwargs): 
+        # CLS tokens at the beginning
+        x = encoder_tokens[:, 0]
+        x = self.head(self.norm(x))
+        return x

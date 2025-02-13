@@ -10,6 +10,7 @@ from torch.distributions import Dirichlet
 from timm.layers.helpers import to_3tuple
 from einops import rearrange
 from timm.models.vision_transformer import Mlp, LayerScale, DropPath, Block
+import random
 
 def generate_dirichlet_masked(num_input_tasks: int, alpha, mask_ratio): 
     assert mask_ratio >= (1 - 1/ num_input_tasks), "selected ratio * num_input_tasks > 1 -> Could oversample single distribution"
@@ -18,6 +19,13 @@ def generate_dirichlet_masked(num_input_tasks: int, alpha, mask_ratio):
     total_selected = selected_ratio * num_input_tasks
     selected = total_selected * dirichlet.sample()
     return 1 - selected
+
+def sample_random_key(d: Union[dict, torch.nn.ModuleDict, list]):
+    if isinstance(d, dict) or isinstance(d, torch.nn.ModuleDict): 
+        d = list(d.keys())
+    if isinstance(d, type({}.keys())):
+        d = list(d)
+    return random.choice(d)
 
 def calc_patchified_dim(
     img_size: Union[int, Tuple[int, int, int]],

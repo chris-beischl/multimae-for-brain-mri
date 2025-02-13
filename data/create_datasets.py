@@ -7,6 +7,7 @@ import pandas as pd
 
 # from math import ceil
 from sklearn.model_selection import train_test_split  # , KFold, StratifiedKFold
+from sklearn.preprocessing import LabelEncoder
 from monai.data import Dataset, PersistentDataset, CacheDataset, list_data_collate
 from monai.transforms import Transform
 from monai.data.utils import no_collation
@@ -31,6 +32,7 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
     parts = patient.parts
     dataset = parts[-3]
     patient_id = parts[-2]
+    
     images = []
     for seq_name in cfg.datasets.sequences_to_use:
         if seq_name not in ["seg", "synthseg", "synthseg_coarse"]:
@@ -146,6 +148,9 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
     # some patients need to be skipped according to df
     try:
         label = df.loc[patient_id][label_key]
+        if isinstance(label, pd.Series): 
+            label = label.iloc[0]
+        patient_dict["label"] = label
         # labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
         # patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
     except KeyError:
@@ -153,6 +158,9 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
         patient_id = parts[-1] + "_" + parts[-2]
         patient_dict["patient_id"] = patient_id
         label = df.loc[patient_id][label_key]
+        if isinstance(label, pd.Series): 
+            label = label.iloc[0]
+        patient_dict['label'] = label
         # labels = [int(disease_order.index(disease)) for disease in df.loc[patient_id][label_key].split(",")]
         # patient_dict["label"] = zeros(len(disease_order)).scatter_(dim=0, index=tensor(labels).long(), value=1)
     return patient_dict
@@ -196,11 +204,15 @@ def get_datasets(
     # Construct dataset as a list(dict) containing relevant MRI sequences
     train_data = []
     train_labels = []
+
+    label_map = {'glioma': 0, 'metastasis': 1}
     for patient in train_patients:
         try:
             patient_dict = get_patient_dict(patient, cfg, df)
         except Exception as e:
+            # print(f"Patient {Path(patient).parts[-2]} not found")
             continue
+        patient_dict['label'] = label_map[patient_dict['label']]
         train_data.append(patient_dict)
 
     val_data = []
@@ -209,6 +221,7 @@ def get_datasets(
             patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
+        patient_dict['label'] = label_map[patient_dict['label']]
         val_data.append(patient_dict)
 
     test_data = []
@@ -217,6 +230,7 @@ def get_datasets(
             patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
+        patient_dict['label'] = label_map[patient_dict['label']]
         test_data.append(patient_dict)
 
     # Read transforms from config that are applied during training and validation

@@ -1,4 +1,4 @@
-from torch.nn import BCELoss, MSELoss, L1Loss, HuberLoss
+from torch.nn import CrossEntropyLoss, BCELoss, MSELoss, L1Loss, HuberLoss
 from monai.losses import DiceCELoss, DiceLoss
 from loss.bcewithlogits import BCEWithLogitsLoss
 from loss.combinedloss import CombinedLoss
