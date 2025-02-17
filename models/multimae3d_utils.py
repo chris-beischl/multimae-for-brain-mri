@@ -92,14 +92,19 @@ def shuffle_patches(
 
 
 def unshuffle_patches(
-    patches: torch.Tensor, perm_idx, patch_size: Union[Tuple[int], int] = None
-) -> torch.Tensor:
-    batch_size = patches.shape[0]
-    # patch_size = to_3tuple(patch_size)
-    unshuffled_idx = torch.argsort(perm_idx, dim=1)
-    patches = patches[torch.arange(batch_size)[:, None], unshuffled_idx, ...]
+    patches: Union[torch.Tensor, Dict[str, torch.Tensor]] , perm_idx, patch_size: Union[Tuple[int], int] = None
+) -> Union[torch.Tensor, Dict[str, torch.Tensor]]:
+    if isinstance(patches, torch.Tensor): 
+        batch_size = patches.shape[0]
+        # patch_size = to_3tuple(patch_size)
+        unshuffled_idx = torch.argsort(perm_idx, dim=1)
+        patches = patches[torch.arange(batch_size)[:, None], unshuffled_idx, ...]
+    else: 
+        for task, task_patches in patches.items(): 
+            batch_size = task_patches.shape[0]
+            unshuffled_idx = torch.argsort(perm_idx[task], dim=1)
+            patches[task] = task_patches[torch.arange(batch_size)[:, None], unshuffled_idx, ...]
     return patches
-
 
 # Function taken from Johannes Brandt Code
 def build_3d_sincos_position_embedding(grid_size, embed_dim, temperature=10000.0):
