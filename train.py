@@ -1,5 +1,5 @@
 print("start importing...")
-
+import os
 import hydra
 import wandb
 from math import ceil
@@ -14,6 +14,7 @@ from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassifi
 from util.multimae_checkpoint import MultiMAECheckpoint
 
 print("finished importing.") 
+os.environ["WANDB__SERVICE_WAIT"] = "1000"
 
 load_config_store()
 
