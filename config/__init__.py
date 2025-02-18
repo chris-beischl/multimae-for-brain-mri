@@ -9,6 +9,11 @@ from dataclasses import dataclass, field
 from omegaconf import MISSING
 from typing import Any, List, Optional, Union
 
+class TrainingType(Enum):
+    autoencoder = 0
+    classifier = 1
+    baseline_classifier = 2
+    baseline_segmentation = 3
 
 @dataclass
 class GeneralConfig:
@@ -19,7 +24,7 @@ class GeneralConfig:
     seed: int = 0
     log_pth: Path = Path("./logs")
     run_id: Optional[str] = None
-    training_type: str = "autoencoder"
+    training_type: TrainingType = TrainingType.autoencoder # training_type: str = "autoencoder"
 
 
 # @dataclass
@@ -49,7 +54,7 @@ class DataConfig:
     test_paths_json: Path = MISSING
     # lookup_paths_json: Optional[Path] = None #for threshold computation
     label_csv: Optional[Path] = None # not necessary for MAE 
-    # label_name: str = "disease"
+    label_name: str = "gbm_vs_met"
     # disease_order: Path = MISSING
     # disease_book: Path = MISSING
     cache_dir: Optional[Path] = None
@@ -89,6 +94,7 @@ class ModelConfig:
     pretrain_input_adapters: Optional[List[str]] = None
     pretrain_output_adapters: Optional[List[str]] = None
     only_masked_loss: bool = False
+    model_name: str = "multimae" # placeholder for monai models
     model_params: dict[str, Any] = field(default_factory=dict)
 
 @dataclass

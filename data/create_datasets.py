@@ -206,13 +206,14 @@ def get_datasets(
     train_labels = []
 
     label_map = {'glioma': 0, 'metastasis': 1}
+    label_name = cfg.datasets.get("label_name", "gbm_vs_met")
     for patient in train_patients:
         try:
-            patient_dict = get_patient_dict(patient, cfg, df)
+            patient_dict = get_patient_dict(patient, cfg, df, label_key=label_name)
         except Exception as e:
             # print(f"Patient {Path(patient).parts[-2]} not found")
             continue
-        patient_dict['label'] = label_map[patient_dict['label']]
+        patient_dict['label'] = patient_dict['label']
         train_data.append(patient_dict)
 
     val_data = []
@@ -221,7 +222,7 @@ def get_datasets(
             patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
-        patient_dict['label'] = label_map[patient_dict['label']]
+        patient_dict['label'] = patient_dict['label']
         val_data.append(patient_dict)
 
     test_data = []
@@ -230,7 +231,7 @@ def get_datasets(
             patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
-        patient_dict['label'] = label_map[patient_dict['label']]
+        patient_dict['label'] = patient_dict['label']
         test_data.append(patient_dict)
 
     # Read transforms from config that are applied during training and validation
@@ -363,6 +364,8 @@ def get_datasets(
             func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
         ),
     ]
+    if "baseline" in cfg.general.training_type.name:
+        cleanup_transforms = []
 
     # Compose the transforms applied during training and validation 
     train_transforms = transforms.Compose(

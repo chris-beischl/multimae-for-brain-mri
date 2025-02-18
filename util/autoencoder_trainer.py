@@ -13,7 +13,7 @@ from torchmetrics import MeanSquaredError, Dice
 # from torchmetrics.segmentation import MeanIoU
 
 from util.trainer_base import BaseTrainer, MultiMAEBaseTrainer
-from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
+from models import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
 from loss.crossentropyloss import CrossEntropyLoss
 
 class AutoEncoderTrainer(BaseTrainer):
