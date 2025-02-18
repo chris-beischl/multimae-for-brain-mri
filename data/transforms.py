@@ -5,7 +5,7 @@ from pathlib import Path
 from torch import load as torch_load, from_numpy as torch_from_numpy
 from typing import List, Union
 from monai.config import KeysCollection
-from monai.transforms import MapTransform, Transform
+from monai.transforms import *
 
 
 class ExtractLargestTumor(MapTransform):

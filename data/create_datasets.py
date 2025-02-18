@@ -9,9 +9,9 @@ import pandas as pd
 # from sklearn.model_selection import train_test_split  # , KFold, StratifiedKFold
 # from sklearn.preprocessing import LabelEncoder
 from monai.data import Dataset, PersistentDataset, CacheDataset, list_data_collate
-from .transforms import LoadPreprocessedData, CombineSegmentation, ExtractLargestTumor
+# from .transforms import LoadPreprocessedData, CombineSegmentation, ExtractLargestTumor
 from monai.data.utils import no_collation
-import monai.transforms as transforms
+import data.transforms as transforms
 from torch.utils.data import DataLoader
 # from torch import tensor, zeros, load as torch_load, from_numpy as torch_from_numpy
 import os
@@ -303,7 +303,7 @@ def get_datasets(
         seg_key = cfg.datasets.combined_seg_key
         seg_shift = cfg.datasets.combined_seg_shift
         combined_seg_transforms = [
-            CombineSegmentation(
+            transforms.CombineSegmentation(
                 keys=["seg", seg_key],
                 a_key=seg_key,
                 b_key="seg",
@@ -439,7 +439,7 @@ def get_preprocessed_datasets(
 
     print("modalities: ", modalities)
 
-    mmap_transform = LoadPreprocessedData()
+    mmap_transform = transforms.LoadPreprocessedData()
 
     default_transforms = [
         transforms.SplitDimd(
