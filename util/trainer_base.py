@@ -9,8 +9,7 @@ from monai.data.meta_tensor import MetaTensor
 from loss import CombinedLoss
 
 # for MultiMAEBaseTrainer
-from models.multimae3d import create_multimae
-from models.multimae3d_utils import calc_patchified_dim, interpolate_pos_embed
+from models import create_multimae, calc_patchified_dim, interpolate_pos_embed
 
 
 class BaseTrainer(pl.LightningModule): 
