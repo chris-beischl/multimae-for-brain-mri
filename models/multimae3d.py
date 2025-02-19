@@ -32,6 +32,7 @@ from models.multimae3d_adapters import (
     SpatialOutputAdapter,
     SegmenterOutputAdapter,
     SETROutputAdapter,
+    UNETROutputAdapter, 
     ConvSpatialOutputAdapter,
     PatchConvSpatialOutputAdapter, 
     LinearOutputAdapter, 
@@ -114,7 +115,7 @@ class MultiMAE3D(torch.nn.Module):
         self.input_adapters = nn.ModuleDict(input_adapters)
 
         for _, output_adapter in output_adapters.items():
-            output_adapter.init(enc_embed_dim=embed_dim)
+            output_adapter.init(enc_embed_dim=embed_dim, enc_depth=self.depth)
         self.output_adapters = nn.ModuleDict(output_adapters)
 
         # =====================================================================
@@ -357,7 +358,13 @@ class MultiMAE3D(torch.nn.Module):
 
         # =====================================================================
         # Pass through transformer
-        encoder_tokens = self.encoder(input_tokens)
+        encoder_tokens = []
+        x = input_tokens
+        for encoder_block in self.encoder: 
+            x = encoder_block(x)
+            encoder_tokens.append(x)
+            
+        # encoder_tokens = self.encoder(input_tokens)
 
         if only_encode: 
             return encoder_tokens
@@ -366,14 +373,14 @@ class MultiMAE3D(torch.nn.Module):
         # Pass through DRLoc if needed
         if self.num_drloc_pairs > 0:
             pred_distances, distances = self.drloc(
-                encoder_tokens, perm_indices, task_ranges, self.num_drloc_pairs
+                encoder_tokens[-1], perm_indices, task_ranges, self.num_drloc_pairs
             )
 
         # =====================================================================
         # Pass through output adapters
 
         # if self.num_global_tokens > 0:
-        #     encoder_global_tokens = encoder_tokens[:, : self.num_global_tokens]
+        #     encoder_global_tokens = encoder_tokens[-1][:, : self.num_global_tokens]
 
         # Output adapters
         patchified_dim = (
@@ -624,6 +631,20 @@ def instantiate_output_adapters(
                     num_heads=decoeder_num_heads,
                     depth=decoder_depth,
                     num_learnable_tokens=decoder_num_learnable_tokens,
+                    has_learnable_embed=decoder_has_learnable_embed,
+                    use_x_attn_block=use_x_attn_block,
+                    pos_embed_type=pos_embed_type,
+                    reconstruct_rate=decoder_reconstruct_rate,
+                    reconstruct_all_testing=decoder_reconstruct_all_testing,
+                )
+            elif seg_output_adapter_type == "unetr":
+                adapter = UNETROutputAdapter(
+                    out_channels=num_seg_classes,
+                    img_size=img_size,
+                    patch_size=patch_size,
+                    embed_dim=decoder_embed_dim,
+                    num_heads=decoeder_num_heads,
+                    depth=decoder_depth,
                     has_learnable_embed=decoder_has_learnable_embed,
                     use_x_attn_block=use_x_attn_block,
                     pos_embed_type=pos_embed_type,
