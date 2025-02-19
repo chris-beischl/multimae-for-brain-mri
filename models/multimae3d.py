@@ -13,6 +13,7 @@ from einops import rearrange
 from collections import OrderedDict
 from functools import partial
 from omegaconf import OmegaConf
+from omegaconf.dictconfig import DictConfig
 import math
 from models.multimae3d_utils import (
     calc_patchified_dim,
@@ -290,9 +291,10 @@ class MultiMAE3D(torch.nn.Module):
             else:
                 if isinstance(mask_ratio, float):
                     num_selected_patches = int((1 - mask_ratio) * num_patches)
-                elif isinstance(mask_ratio, dict):
+                elif isinstance(mask_ratio, dict) or isinstance(mask_ratio, DictConfig):
                     num_selected_patches = int((1 - mask_ratio[task]) * num_patches)
                 else:
+                    print(f"mask_ratio type: {type(mask_ratio)}")
                     raise NotImplementedError
 
             # Use the first num_selected_patches of the shuffled patches for selection

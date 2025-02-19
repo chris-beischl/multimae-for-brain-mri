@@ -62,7 +62,7 @@ def train(cfg, train_loader, val_loader):
         # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
         
         # base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
-        base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
+        base.load_model_checkpoints(cfg.model.pretrain_path, load_input_adapters=cfg.model.pretrain_input_adapters, load_output_adapters=cfg.model.pretrain_output_adapters)
         # base = MultiMAETrainer.load_from_checkpoint(
         #     cfg.model.pretrain_path,
         #     # cfg=cfg

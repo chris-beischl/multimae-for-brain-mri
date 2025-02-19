@@ -116,9 +116,10 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
             self.metrics["seg"] = torch.nn.ModuleDict({
                 "dsc": Dice(
                 num_classes=self.model.output_adapters.seg.out_channels,
-                ignore_index=0
+                # ignore_index=0
                 ), 
-                "ce": CrossEntropyLoss(ignore_index=0), 
+                # "ce": CrossEntropyLoss(ignore_index=0), 
+                "ce": CrossEntropyLoss(), 
                 # "mIoU": MeanIoU(num_classes=self.model.output_adapters.seg.out_channels, include_background=False, input_format='index'), 
             })
     

@@ -195,23 +195,26 @@ def get_datasets(
     # labels
     df = pd.read_csv(cfg.datasets.label_csv.expanduser().resolve())
     df = df.set_index("Patient")
-    # label_key = cfg.datasets.label_name
+    # label_key = cfg.datasets.label_name if "label_name" in cfg.datasets else "disease"
     # # label_lookup = cfg.datasets.label_lookup[label_key]
     # df = df.dropna(subset=[label_key])
-    # disease_order = json.load(open(cfg.datasets.disease_order.expanduser().resolve(),"r"))
+    # if "disease_order" in cfg.datasets and cfg.datasets.disease_order is not None:
+    #     disease_order = json.load(open(cfg.datasets.disease_order.expanduser().resolve(),"r"))
+    # else: 
+    #     disease_order = ["glioma", "metastasis"]
     # num_labels = len(disease_order)
 
     # Construct dataset as a list(dict) containing relevant MRI sequences
     train_data = []
     train_labels = []
 
-    label_map = {'glioma': 0, 'metastasis': 1}
+    # label_map = {'glioma': 0, 'metastasis': 1}
     label_name = cfg.datasets.get("label_name", "gbm_vs_met")
     for patient in train_patients:
         try:
             patient_dict = get_patient_dict(patient, cfg, df, label_key=label_name)
         except Exception as e:
-            # print(f"Patient {Path(patient).parts[-2]} not found")
+            # print(f"Train Patient {patient} had an exception {e}")
             continue
         patient_dict['label'] = patient_dict['label']
         train_data.append(patient_dict)
@@ -219,8 +222,9 @@ def get_datasets(
     val_data = []
     for patient in val_patients:
         try:
-            patient_dict = get_patient_dict(patient, cfg, df)
-        except:
+            patient_dict = get_patient_dict(patient, cfg, df, label_key=label_name)
+        except Exception as e:
+            # print(f"Val Patient {patient} had an exception {e}")
             continue
         patient_dict['label'] = patient_dict['label']
         val_data.append(patient_dict)
@@ -228,8 +232,9 @@ def get_datasets(
     test_data = []
     for patient in test_patients:
         try:
-            patient_dict = get_patient_dict(patient, cfg, df)
-        except:
+            patient_dict = get_patient_dict(patient, cfg, df, label_key=label_name)
+        except Exception as e:
+            # print(f"Test Patient {patient} had an exception {e}")
             continue
         patient_dict['label'] = patient_dict['label']
         test_data.append(patient_dict)

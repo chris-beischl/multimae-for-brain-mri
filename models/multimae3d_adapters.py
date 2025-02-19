@@ -1209,7 +1209,7 @@ class LinearOutputAdapter(nn.Module):
         if enc_embed_dim is not None: 
             self.init(enc_embed_dim=enc_embed_dim)
             
-    def init(self, enc_embed_dim: int): 
+    def init(self, enc_embed_dim: int, *args, **kwargs): 
         self.enc_embed_dim = enc_embed_dim
         
         self.norm = self.norm_layer(enc_embed_dim)

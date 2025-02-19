@@ -43,8 +43,12 @@ def test(cfg, test_loader):
         load_path = cfg.model.pretrain_path
     else:
         raise FileNotFoundError()
+    
+    base.load_model_checkpoints(load_path)
+    
     trainer = Trainer(**trainer_opts)
-    return trainer.test(base, test_loader,ckpt_path=load_path)
+    # return trainer.test(base, test_loader,ckpt_path=load_path)
+    return trainer.test(base, test_loader)
 
 @hydra.main(version_base=None, config_path=str(Path.cwd() / "config"))
 def main(cfg: Config) -> None:
