@@ -8,9 +8,9 @@ from random import randint
 from einops import rearrange
 from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
 # from torchmetrics.segmentation import MeanIoU
-from monai.metrics import MeanIoU 
-from torchmetrics import MeanSquaredError, Dice
-# from torchmetrics.segmentation import MeanIoU
+from monai.metrics import MeanIoU, DiceHelper 
+from torchmetrics import MeanSquaredError, Dice #1.3.2
+from torchmetrics.segmentation import DiceScore
 
 from util.trainer_base import BaseTrainer, MultiMAEBaseTrainer
 from models import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
@@ -113,15 +113,24 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         })
         # if "seg" in self.cfg.datasets.sequences_to_use:
         if "seg" in self.output_tasks:
-            self.metrics["seg"] = torch.nn.ModuleDict({
-                "dsc": Dice(
-                num_classes=self.model.output_adapters.seg.out_channels,
-                # ignore_index=0
-                ), 
+            
+            del self.metrics # TODO: fix this with torhcmetrics DiceScore later
+            self.metrics = {}
+            self.metrics["seg"] = {
+                "dsc": DiceHelper(
+                    include_background=True,
+                    sigmoid=True,
+                    get_not_nans=False,
+                    reduction="mean",
+                ),
+                # "dsc": Dice(
+                # num_classes=self.model.output_adapters.seg.out_channels,
+                # # ignore_index=0
+                # ), 
                 # "ce": CrossEntropyLoss(ignore_index=0), 
-                "ce": CrossEntropyLoss(), 
+                # "ce": CrossEntropyLoss(), 
                 # "mIoU": MeanIoU(num_classes=self.model.output_adapters.seg.out_channels, include_background=False, input_format='index'), 
-            })
+            }
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:
         (selected_patches,
