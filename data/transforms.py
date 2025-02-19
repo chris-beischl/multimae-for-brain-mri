@@ -3,7 +3,7 @@ import cc3d
 import numpy as np
 import torch.nn.functional as F
 from pathlib import Path
-from torch import load as torch_load, from_numpy as torch_from_numpy, stack as torch_stack, logical_or as torch_logical_or
+from torch import load as torch_load, from_numpy as torch_from_numpy, cat as torch_cat, logical_or as torch_logical_or
 from typing import List, Union
 from monai.config import KeysCollection
 from monai.transforms import *
@@ -219,7 +219,7 @@ class ConvertBraTSClassesToMultiLabelsd(MapTransform):
                 result.append(torch_logical_or(torch_logical_or(d[key] == 2, d[key] == 3), d[key] == 1))
                 # label 3 is ET
                 result.append(d[key] == 3)
-                d[key] = torch_stack(result, axis=0).float()
+                d[key] = torch_cat(result, axis=0).float()
             elif not self.allow_missing_keys:
                 raise KeyError(f"Specified key '{key}' not found in data.")
 
