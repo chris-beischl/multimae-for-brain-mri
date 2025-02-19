@@ -1,0 +1,192 @@
+import os
+import cc3d
+import numpy as np
+import torch.nn.functional as F
+from pathlib import Path
+from torch import load as torch_load, from_numpy as torch_from_numpy
+from typing import List, Union
+from monai.config import KeysCollection
+from monai.transforms import *
+
+class CropToMask(MapTransform):
+    """
+    Crop the images to a region-of-interest bounding box defined by the segmentation masks.
+
+        keys: datadict key for images that the transform should be applied to
+        mask_key: datadict key for the segmentation masks to be used as a look-up
+        use_class: which class in the mask to be cropped to
+        margin: optional margin to extend the bounding box in each direction
+    """
+
+    def __init__(
+        self,
+        keys: KeysCollection,
+        mask_key: str,
+        use_class: Union[int, List[int]] = 1,
+        margin: int = 0,
+        min_dim: tuple[int, int, int] = None,
+        allow_missing_keys: bool = False,
+    ):
+        super().__init__(keys, allow_missing_keys)
+        assert mask_key is not None
+        self.mask_key = mask_key
+        self.margin = margin
+        self.min_dim = min_dim
+
+        if isinstance(use_class, int):
+            self.use_class = [use_class for _ in range(len(self.keys))]
+        elif isinstance(use_class, list):
+            assert len(use_class) == len(
+                self.keys
+            ), "If provided separately for each key, use_class list needs to have same length as keys."
+            self.use_class = use_class
+    
+
+    def __call__(self, data):
+        # only load the mask image for the first time, then store bbox info in datadict for next epochs
+
+        for key, use_class in zip(self.keys, self.use_class):
+            if f"crop_bounding_box:{use_class}" not in data:
+                mask = data[self.mask_key].squeeze(0).numpy()
+                data[f"crop_bounding_box:{use_class}"], data[f"pad_bounding_box:{use_class}"] = CropToMask.get_bbox(
+                    mask, self.margin, self.min_dim, use_class
+                )
+
+            bbox = data[f"crop_bounding_box:{use_class}"]
+            padding = [ i for tuples in data[f"pad_bounding_box:{use_class}"]
+                for i in list(reversed(tuples))
+            ]
+            if key in data:
+                data[key] = data[key][
+                    :,
+                    int(bbox[0][0]) : int(bbox[0][1]) + 1,
+                    int(bbox[1][0]) : int(bbox[1][1]) + 1,
+                    int(bbox[2][0]) : int(bbox[2][1]) + 1,
+                ]
+                # padding =
+                padding.reverse()
+                data[key] = F.pad(data[key], tuple(padding), "constant", 0)
+            elif not self.allow_missing_keys:
+                raise KeyError(f"Specified key '{key}' not found in data.")
+
+        return data
+
+    @staticmethod
+    def get_bbox(
+        mask: np.array, margin: int = 0, min_dim: tuple[int, int, int] = None, use_class: int = 1
+    ) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+        img = mask.copy()
+        img = np.where(img == use_class, 1, 0)  # take only the class of interest
+
+        xmin, xmax = np.where(np.any(img, axis=(1, 2)))[0][[0, -1]]
+        ymin, ymax = np.where(np.any(img, axis=(0, 2)))[0][[0, -1]]
+        zmin, zmax = np.where(np.any(img, axis=(0, 1)))[0][[0, -1]]
+
+        bbox = ((xmin, xmax), (ymin, ymax), (zmin, zmax))
+
+        new_bbox = []
+        to_pad = []
+        for i in range(3):
+            minv, maxv = (
+                bbox[i][0],
+                bbox[i][1],
+            )
+            current_size = maxv - minv + 1
+            # center = int(np.rint(np.mean([minv, maxv])))
+            if not min_dim:
+                cmargin = 0
+            else:
+                cmargin = (min_dim[i] - current_size) / 2  # int(np.floor(min_dim[i] / 2))
+            minv = int(np.floor(minv - cmargin - margin))
+            upper_add = abs(min(minv, 0)) # if we hit the edge, don't pad and add to the other side
+            maxv = int(np.floor(maxv + cmargin + margin + upper_add))
+            lower_add = max(maxv - img.shape[i] + 1, 0) # if we hit the edge, don't pad and add to the other side
+            maxv = min(maxv, img.shape[i])
+            minv = max(minv - lower_add, 0)
+            new_bbox.append((minv, maxv))
+            # if desired size is smaller than current size, pad equally on both sides
+            new_size = maxv - minv + 1
+            pad_min = max(int(np.floor((min_dim[i] - new_size) / 2)),0)
+            pad_max = max(int(np.ceil((min_dim[i] - new_size) / 2)),0)
+            to_pad.append((pad_min, pad_max))
+        bbox = tuple(new_bbox)  # type: ignore
+
+        # bbox = tuple(tuple(np.clip((minv - margin, maxv + margin), 0, img.shape[i])) for i, (minv, maxv) in enumerate(bbox))
+
+        return bbox, to_pad
+
+class ExtractLargestTumor(MapTransform):
+    def __init__(
+        self,
+        keys: KeysCollection,
+        mask_key: str,
+        use_class: Union[int, List[int]] = 2,
+        margin: int = 0,
+        min_dim: tuple[int, int, int] = None,
+        allow_missing_keys: bool = False,
+    ):
+        super().__init__(keys, allow_missing_keys)
+        assert mask_key is not None
+        self.mask_key = mask_key
+        self.use_class = use_class
+
+    def __call__(self, data):
+        mask = data[self.mask_key].squeeze(0).numpy()
+        edema = np.where(mask.copy() > 0, 1, 0)  # merge tumor and edema
+        tumor = np.where(mask.copy() == self.use_class, 1, 0)  # take tumor only
+
+        # perform CCA to separate distinct tumor, take largest one and then find the edema for it
+        # largest edema does not always (in 6 patients) contain largest metastasis
+        largest_metastasis = cc3d.largest_k(tumor, k=1)
+        edemas = cc3d.connected_components(edema)
+
+        edema_index = find_largest_intersection(largest_metastasis, edemas)
+        mask = np.where(
+            edemas.copy() == edema_index, mask, 0
+        )  # select edema and metastasis that belongs to the largest metastasis
+        data[self.mask_key] = torch_from_numpy(mask).unsqueeze(0)
+
+        return data
+
+
+def find_largest_intersection(largest_tumor, edemas):
+    volumes = [0]
+    for _, image in cc3d.each(edemas, binary=True, in_place=True):
+        volumes.append((largest_tumor * image).sum())
+    return np.asarray(volumes).argmax()
+
+class CombineSegmentation(MapTransform):
+    def __init__(self, keys, a_key, b_key, result_key, b_key_shift=100):
+        super().__init__(keys)
+        self.a_key = a_key
+        self.b_key = b_key
+        self.result_key = result_key
+        self.b_key_shift = b_key_shift
+
+    def __call__(self, data):
+        a = data[self.a_key]
+        b = data[self.b_key]
+        b[b != 0] += self.b_key_shift
+        b[b == 0] += a[b == 0]
+        data[self.result_key] = b
+        return data
+
+
+class LoadPreprocessedData(Transform):
+    def __init__(self):
+        super(LoadPreprocessedData, self).__init__()
+
+    def __call__(self, data):
+        data_path = Path(data)
+        # print(data_path)
+
+        data_dict = torch_load(data_path.joinpath("misc.pt"))
+
+        # Load tensor data:
+        for file in os.listdir(data_path):
+            file_path = data_path.joinpath(file)
+            if file_path.suffix == ".npy":
+                data_dict[file_path.stem] = torch_from_numpy(
+                    np.load(file_path, mmap_mode="r")
+                )
+        return data_dict

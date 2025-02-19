@@ -6,14 +6,14 @@ import numpy as np
 import pandas as pd
 
 # from math import ceil
-from sklearn.model_selection import train_test_split  # , KFold, StratifiedKFold
-from sklearn.preprocessing import LabelEncoder
+# from sklearn.model_selection import train_test_split  # , KFold, StratifiedKFold
+# from sklearn.preprocessing import LabelEncoder
 from monai.data import Dataset, PersistentDataset, CacheDataset, list_data_collate
-from monai.transforms import Transform
+# from .transforms import LoadPreprocessedData, CombineSegmentation, ExtractLargestTumor
 from monai.data.utils import no_collation
-import monai.transforms as transforms
+import data.transforms as transforms
 from torch.utils.data import DataLoader
-from torch import tensor, zeros, load as torch_load, from_numpy as torch_from_numpy
+# from torch import tensor, zeros, load as torch_load, from_numpy as torch_from_numpy
 import os
 
 # from pytorch_lightning.trainer.supporters import CombinedLoader
@@ -206,13 +206,14 @@ def get_datasets(
     train_labels = []
 
     label_map = {'glioma': 0, 'metastasis': 1}
+    label_name = cfg.datasets.get("label_name", "gbm_vs_met")
     for patient in train_patients:
         try:
-            patient_dict = get_patient_dict(patient, cfg, df)
+            patient_dict = get_patient_dict(patient, cfg, df, label_key=label_name)
         except Exception as e:
             # print(f"Patient {Path(patient).parts[-2]} not found")
             continue
-        patient_dict['label'] = label_map[patient_dict['label']]
+        patient_dict['label'] = patient_dict['label']
         train_data.append(patient_dict)
 
     val_data = []
@@ -221,7 +222,7 @@ def get_datasets(
             patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
-        patient_dict['label'] = label_map[patient_dict['label']]
+        patient_dict['label'] = patient_dict['label']
         val_data.append(patient_dict)
 
     test_data = []
@@ -230,7 +231,7 @@ def get_datasets(
             patient_dict = get_patient_dict(patient, cfg, df)
         except:
             continue
-        patient_dict['label'] = label_map[patient_dict['label']]
+        patient_dict['label'] = patient_dict['label']
         test_data.append(patient_dict)
 
     # Read transforms from config that are applied during training and validation
@@ -302,7 +303,7 @@ def get_datasets(
         seg_key = cfg.datasets.combined_seg_key
         seg_shift = cfg.datasets.combined_seg_shift
         combined_seg_transforms = [
-            CombineSegmentation(
+            transforms.CombineSegmentation(
                 keys=["seg", seg_key],
                 a_key=seg_key,
                 b_key="seg",
@@ -363,6 +364,8 @@ def get_datasets(
             func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
         ),
     ]
+    if "baseline" in cfg.general.training_type.name:
+        cleanup_transforms = []
 
     # Compose the transforms applied during training and validation 
     train_transforms = transforms.Compose(
@@ -389,41 +392,6 @@ def get_datasets(
     return (train_data, val_data), (test_data, None), train_transforms, test_transforms
 
 
-class CombineSegmentation(transforms.MapTransform):
-    def __init__(self, keys, a_key, b_key, result_key, b_key_shift=100):
-        super().__init__(keys)
-        self.a_key = a_key
-        self.b_key = b_key
-        self.result_key = result_key
-        self.b_key_shift = b_key_shift
-
-    def __call__(self, data):
-        a = data[self.a_key]
-        b = data[self.b_key]
-        b[b != 0] += self.b_key_shift
-        b[b == 0] += a[b == 0]
-        data[self.result_key] = b
-        return data
-
-
-class LoadPreprocessedData(Transform):
-    def __init__(self):
-        super(LoadPreprocessedData, self).__init__()
-
-    def __call__(self, data):
-        data_path = Path(data)
-        # print(data_path)
-
-        data_dict = torch_load(data_path.joinpath("misc.pt"))
-
-        # Load tensor data:
-        for file in os.listdir(data_path):
-            file_path = data_path.joinpath(file)
-            if file_path.suffix == ".npy":
-                data_dict[file_path.stem] = torch_from_numpy(
-                    np.load(file_path, mmap_mode="r")
-                )
-        return data_dict
 
 
 def get_preprocessed_datasets(
@@ -471,7 +439,7 @@ def get_preprocessed_datasets(
 
     print("modalities: ", modalities)
 
-    mmap_transform = LoadPreprocessedData()
+    mmap_transform = transforms.LoadPreprocessedData()
 
     default_transforms = [
         transforms.SplitDimd(

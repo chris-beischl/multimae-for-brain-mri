@@ -9,8 +9,8 @@ from einops import rearrange
 # from torchmetrics.segmentation import MeanIoU 
 from torchmetrics.classification import Accuracy, F1Score, AUROC, MatthewsCorrCoef
 
+import models
 from util.trainer_base import MultiMAEBaseTrainer
-from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
 from loss.crossentropyloss import CrossEntropyLoss
 
 class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
@@ -28,15 +28,15 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
         # Accuracy, F1, AUROC, MCC
         # TODO: handle binary classifciation case 
         # TODO: tasks can have different number of classes -> Need to handle this
-        task = 'binary' if self.num_classes == 2 else 'multiclass'
+        self.task = 'binary' if self.num_classes == 2 else 'multiclass'
         self.metrics = torch.nn.ModuleDict({
-            'label': torch.nn.ModuleDict({
-                "acc": Accuracy(task=task, num_classes=self.num_classes),
-                "f1": F1Score(task=task, num_classes=self.num_classes),
-                "auroc": AUROC(task=task, num_classes=self.num_classes),
-                "mcc": MatthewsCorrCoef(task=task, num_classes=self.num_classes), 
+            # 'label': torch.nn.ModuleDict({
+            "acc": Accuracy(task=self.task, num_classes=self.num_classes,average='none'),
+            "f1": F1Score(task=self.task, num_classes=self.num_classes,average='none'),
+            "auroc": AUROC(task=self.task, num_classes=self.num_classes,average='none'),
+            "mcc": MatthewsCorrCoef(task=self.task, num_classes=self.num_classes,),
             # }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
-            })
+            # })
         })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple: 
@@ -77,4 +77,31 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
     def test_step(self, batch: dict, batch_idx: int):
         pass 
     
+
+class ClassificationTrainer(MultiMAEClassificationTrainer):
+    def _get_model(self):
+        self.model = getattr(models, self.cfg.model.model_name)(
+            **self.cfg.model.model_params
+            )
+    
+    def training_step(self, batch, batch_idx):
+        out = self.model(batch["images"])
+        total_loss, _ = self.loss([(out, batch["label"])])
+        self.log("loss/train", total_loss, on_step=False, on_epoch=True, sync_dist=True,batch_size=out.shape[0])
+        
+        return total_loss
+
+    def validation_step(self, batch, batch_idx):
+        out = self.model(batch["images"])
+        total_loss, _ = self.loss([(out, batch["label"])])
+        self.log("loss/val", total_loss,on_step=False, on_epoch=True, sync_dist=True,)
+
+        for name, metric in self.metrics.items():
+            metric_val = metric(out, batch["label"]).mean()
+            self.log(f"val/{name}", metric_val.item(), on_epoch=True, sync_dist=True,batch_size=out.shape[0])
+
+    def test_step(self, batch, batch_idx):
+        #TODO: implement class-wise
+        pass
+
     

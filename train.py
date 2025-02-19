@@ -1,5 +1,5 @@
 print("start importing...")
-
+import os
 import hydra
 import wandb
 from math import ceil
@@ -10,19 +10,22 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
-from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassificationTrainer
+from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassificationTrainer, ClassificationTrainer
 from util.multimae_checkpoint import MultiMAECheckpoint
 
 print("finished importing.") 
+os.environ["WANDB__SERVICE_WAIT"] = "1000"
 
 load_config_store()
 
 def train(cfg, train_loader, val_loader):
     
-    if 'training_type' not in cfg.general or cfg.general.training_type == 'autoencoder': 
+    if 'training_type' not in cfg.general or cfg.general.training_type.name == 'autoencoder': 
         base = MultiMAETrainer(cfg)
-    elif cfg.general.training_type == 'classifier': 
+    elif cfg.general.training_type.name == 'classifier': 
         base = MultiMAEClassificationTrainer(cfg)
+    elif cfg.general.training_type.name == 'baseline_classifier':
+        base = ClassificationTrainer(cfg)
     else: 
         raise NotImplementedError
     
