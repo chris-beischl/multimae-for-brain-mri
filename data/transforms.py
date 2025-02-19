@@ -3,7 +3,7 @@ import cc3d
 import numpy as np
 import torch.nn.functional as F
 from pathlib import Path
-from torch import load as torch_load, from_numpy as torch_from_numpy
+from torch import load as torch_load, from_numpy as torch_from_numpy, stack as torch_stack, logical_or as torch_logical_or
 from typing import List, Union
 from monai.config import KeysCollection
 from monai.transforms import *
@@ -190,3 +190,37 @@ class LoadPreprocessedData(Transform):
                     np.load(file_path, mmap_mode="r")
                 )
         return data_dict
+
+class ConvertBraTSClassesToMultiLabelsd(MapTransform):
+    """
+    Convert labels to multi channels based on brats classes:
+    label 1 is the non-enhancing tumor core
+    label 2 is the peritumoral edema
+    label 3 is the GD-enhancing tumor
+    The possible classes are TC (Tumor core), WT (Whole tumor)
+    and ET (Enhancing tumor).
+    """
+
+    def __init__(
+        self,
+        keys: KeysCollection,
+        allow_missing_keys: bool = False,
+    ):
+        super().__init__(keys, allow_missing_keys)
+
+    def __call__(self, data):
+        d = dict(data)
+        for key in self.keys:
+            if key in d:
+                result = []
+                # merge label 1 and label 3 to construct TC
+                result.append(torch_logical_or(d[key] == 1, d[key] == 3))
+                # merge labels 1, 2 and 3 to construct WT
+                result.append(torch_logical_or(torch_logical_or(d[key] == 2, d[key] == 3), d[key] == 1))
+                # label 3 is ET
+                result.append(d[key] == 3)
+                d[key] = torch_stack(result, axis=0).float()
+            elif not self.allow_missing_keys:
+                raise KeyError(f"Specified key '{key}' not found in data.")
+
+        return d
