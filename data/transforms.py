@@ -240,10 +240,10 @@ class MultiLabelsToBraTSClasses(Transform):
 
     def __call__(self, outputs: Tensor):
         # ET is label 3
-        single_channel = torch_where(outputs[2] == 1, 3, 0)
+        single_channel = torch_where(outputs[:,2] == 1, 3, 0)
         # TC is label 3 and 1 merged -> exclude ET from TC to find 1
-        single_channel[torch_logical_and(~(outputs[2] == 1), outputs[0] == 1)] = 1
+        single_channel[torch_logical_and(~(outputs[:,2] == 1), outputs[:,0] == 1)] = 1
         # WT is all labels combined -> extract TC from WT
-        single_channel[torch_logical_and(~(outputs[0] == 1), outputs[1] == 1)] = 2
+        single_channel[torch_logical_and(~(outputs[:,0] == 1), outputs[:,1] == 1)] = 2
 
         return single_channel
