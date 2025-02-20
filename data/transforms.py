@@ -3,7 +3,7 @@ import cc3d
 import numpy as np
 import torch.nn.functional as F
 from pathlib import Path
-from torch import load as torch_load, from_numpy as torch_from_numpy, cat as torch_cat, logical_or as torch_logical_or
+from torch import load as torch_load, from_numpy as torch_from_numpy, cat as torch_cat, logical_or as torch_logical_or, logical_not as torch_logical_not, logical_and as torch_logical_and
 from typing import List, Union
 from monai.config import KeysCollection
 from monai.transforms import *
@@ -40,7 +40,6 @@ class CropToMask(MapTransform):
                 self.keys
             ), "If provided separately for each key, use_class list needs to have same length as keys."
             self.use_class = use_class
-    
 
     def __call__(self, data):
         # only load the mask image for the first time, then store bbox info in datadict for next epochs
@@ -75,13 +74,12 @@ class CropToMask(MapTransform):
     def get_bbox(
         mask: np.array, margin: int = 0, min_dim: tuple[int, int, int] = None, use_class: int = 1
     ) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+        
         img = mask.copy()
         img = np.where(img == use_class, 1, 0)  # take only the class of interest
-
-        xmin, xmax = np.where(np.any(img, axis=(1, 2)))[0][[0, -1]]
-        ymin, ymax = np.where(np.any(img, axis=(0, 2)))[0][[0, -1]]
-        zmin, zmax = np.where(np.any(img, axis=(0, 1)))[0][[0, -1]]
-
+        xmin, xmax = np.split(np.where(np.any(img, axis=(1, 2)))[0][[0, -1]], 2)
+        ymin, ymax = np.split(np.where(np.any(img, axis=(0, 2)))[0][[0, -1]], 2)
+        zmin, zmax = np.split(np.where(np.any(img, axis=(0, 1)))[0][[0, -1]], 2)
         bbox = ((xmin, xmax), (ymin, ymax), (zmin, zmax))
 
         new_bbox = []
@@ -132,9 +130,10 @@ class ExtractLargestTumor(MapTransform):
 
     def __call__(self, data):
         mask = data[self.mask_key].squeeze(0).numpy()
+        # if not np.isin(self.use_class, mask): 
+        #     print(f"{data['patient_id']}: {np.unique(mask)=}")
         edema = np.where(mask.copy() > 0, 1, 0)  # merge tumor and edema
         tumor = np.where(mask.copy() == self.use_class, 1, 0)  # take tumor only
-
         # perform CCA to separate distinct tumor, take largest one and then find the edema for it
         # largest edema does not always (in 6 patients) contain largest metastasis
         largest_metastasis = cc3d.largest_k(tumor, k=1)

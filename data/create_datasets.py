@@ -80,14 +80,18 @@ def get_patient_dict(path: str, cfg, df, label_key="disease"):
     if "seg" in cfg.datasets.sequences_to_use:
         if "seg_type" not in cfg.datasets or cfg.datasets.seg_type == "seg":
             seg = list(
+                # hot fix since some ucsf files have multiple segmentation maps, 
+                # those that contain "-original" are to be ignored, since the 
+                # seg mask is not integer. 
                 filter(
                     lambda x: not x.parts[-1].startswith(".")
-                    and ("synthseg" not in str(x)),
+                    and ("synthseg" not in str(x))
+                    and ("ucsf-" not in str(x) or "-original" not in str(x)),
                     list(patient.glob(f"*seg*")),
                 )
             )
             if len(seg) > 1:
-                imgs = list(filter(lambda x: "sri" in str(x), seg))
+                imgs = list(filter(lambda x: ("sri" in str(x)), seg))
             seg = seg[0]
             if "aurora" in path.lower():
                 patient_dict["seg_aurora"] = str(seg)
@@ -207,7 +211,19 @@ def get_datasets(
     # Construct dataset as a list(dict) containing relevant MRI sequences
     train_data = []
     train_labels = []
-
+    
+    train_exclude_ids = [
+        'BraTS-MET-00385-000', 
+        'BraTS-MET-00421-000', 
+        'BraTS-MET-00648-000', 
+        'BraTS-MET-00031-000', 
+        'BraTS-MET-00558-000', 
+        'BraTS-MET-00435-000', 
+        'BraTS-MET-00654-000', 
+        'BraTS-MET-00696-000', 
+        'BraTS-MET-00673-000', 
+    ]
+    
     # label_map = {'glioma': 0, 'metastasis': 1}
     label_name = cfg.datasets.get("label_name", "gbm_vs_met")
     for patient in train_patients:
@@ -215,6 +231,8 @@ def get_datasets(
             patient_dict = get_patient_dict(patient, cfg, df, label_key=label_name)
         except Exception as e:
             # print(f"Train Patient {patient} had an exception {e}")
+            continue
+        if patient_dict['patient_id'] in train_exclude_ids: 
             continue
         patient_dict['label'] = patient_dict['label']
         train_data.append(patient_dict)
@@ -355,6 +373,7 @@ def get_datasets(
         *seg_transforms,
         *orientation_transform,
         transforms.EnsureTyped(keys=keys, dtype=np.float32),
+        # transforms.EnsureTyped(keys=['images'], dtype=np.float32),
         transforms.ToTensord(keys=keys),
         *combined_seg_transforms,
     ]
