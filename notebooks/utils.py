@@ -7,9 +7,9 @@ import matplotlib.pyplot as plt
 from tqdm import tqdm
 
 import torch
-import monai
-from monai import transforms
 import numpy as np
+from typing import Literal
+import json
 
 from util import init_experiment, MultiMAETrainer
 from train import get_datasets, get_dataloaders
@@ -105,3 +105,29 @@ def load_trainer_model(
         load_output_adapters=load_output_adapters,
     )
     return trainer.to(device)
+
+CONVERSIONS = [
+    ("/vol/miltank/datasets/glioma/glioma_public/", "/data/cerdur/glioma/"),
+    ("/vol/miltank/projects/bratsmets/", "/data/cerdur/brats-mets/"), 
+    ("/vol/miltank/datasets/AURORA/", "/data/cerdur/aurora/Data/Aurora_Data/"), 
+]
+
+def convert_paths_file(path, to: Literal["workstation", "cluster"] = "workstation", target_path: str = None): 
+    assert to in ["workstation", "cluster"], f"'to' argument must be either 'workstation' or 'cluster'! Is '{to}'."
+    fr, to = (0, 1) if to =="workstation" else (1, 0)
+    
+    with open(path, 'r') as f: 
+        paths_buffer = json.load(f)
+        
+    new_paths = []
+    for path in paths_buffer:
+        for conv in CONVERSIONS: 
+            if path.startswith(conv[fr]): 
+                path = path.replace(conv[fr], conv[to])
+                break
+        new_paths.append(path)
+   
+    target_path = target_path if target_path is not None else path
+   
+    with open(target_path, 'w') as f: 
+        json.dump(new_paths, )
