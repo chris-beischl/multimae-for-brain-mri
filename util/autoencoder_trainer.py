@@ -12,6 +12,7 @@ from monai.metrics import MeanIoU, DiceHelper
 from torchmetrics import MeanSquaredError, Dice #1.3.2
 from torchmetrics.segmentation import DiceScore
 
+from data.transforms import MultiLabelsToBraTSClasses
 from util.trainer_base import BaseTrainer, MultiMAEBaseTrainer
 from models import create_multimae, unshuffle_patches, unpatchify, interpolate_pos_embed, MultiMAE3D, PatchedInputAdapter, SpatialOutputAdapter, calc_patchified_dim, patchify, shuffle_patches
 from loss.crossentropyloss import CrossEntropyLoss
@@ -100,6 +101,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
 
         self._get_metrics()
         self.save_hyperparameters(cfg,ignore="model")
+        self.label_remapper = MultiLabelsToBraTSClasses()
 
     def _get_metrics(self):
         
@@ -232,7 +234,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         total_loss, _ = self.loss(pairs) 
         self.log("loss/val", total_loss,on_step=False, on_epoch=True, sync_dist=True,)
 
-        
+                
         if batch_idx == self.random_batch_idx:
                 # outputs[0] is image with selected patches & zeros for masked 
                 # selected_with_masked = outputs['selected_patches']
@@ -244,7 +246,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         if self.trainer.is_global_zero:
             if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_images_every_nth_val) == 0:
                 inputs, outputs = outputs[0]
-                fig = MultiMAETrainer.visualize_reconstructions(inputs,outputs,self.random_idx,self.model.img_size,self.model.patch_size)
+                fig = MultiMAETrainer.visualize_reconstructions(inputs,outputs,self.random_idx,self.model.img_size,self.model.patch_size,self.label_remapper)
                 if self.logger:
                     self.logger.log_image(key="reconstructions", images=[fig])
 
@@ -269,13 +271,13 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
             # testing always on one gpu so we can visualize here
             # selected_with_masked = outputs['selected_patches']
             selected_with_masked = outputs[0]
-            fig = MultiMAETrainer.visualize_reconstructions(selected_with_masked, reconstructed, self.test_random_idx, self.model.img_size, self.model.patch_size)
+            fig = MultiMAETrainer.visualize_reconstructions(selected_with_masked, reconstructed, self.test_random_idx, self.model.img_size, self.model.patch_size, self.label_remapper)
             if self.logger:
                 self.logger.log_image(key="reconstructions", images=[fig])
 
 
     @staticmethod
-    def visualize_reconstructions(inputs:dict, outputs: dict, idx: int, img_size: tuple, patch_size) -> plt.Figure:        
+    def visualize_reconstructions(inputs:dict, outputs: dict, idx: int, img_size: tuple, patch_size, label_remapper = None) -> plt.Figure:        
         input_tasks = list(inputs.keys())
         output_tasks = list(outputs.keys())
         sequences = input_tasks.copy()
@@ -300,9 +302,11 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
             if seq in output_tasks: 
                 batch_size = outputs[seq].shape[0]
                 if seq == "seg": 
-                    outputs[seq] = outputs[seq].argmax(dim=1, keepdim=True)
+                    # outputs[seq] = outputs[seq].argmax(dim=1) # old format
+                    outputs[seq] = (outputs[seq].sigmoid() > 0.5)
+                    outputs[seq] = label_remapper(outputs[seq])
                 # print(f"outputs[{seq}].shape: {outputs[seq].shape}")
-                recon_img = outputs[seq][idx % batch_size,0,...,outputs[seq].shape[-1]//2].detach().cpu().numpy() 
+                recon_img = outputs[seq][idx % batch_size,...,outputs[seq].shape[-1]//2].detach().cpu().numpy() 
                 ax[1].imshow(recon_img, cmap=cmap)
                 ax[1].set_title(f"reconstructed_{seq}")
                 for x in ax:

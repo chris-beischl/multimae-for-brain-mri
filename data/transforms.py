@@ -3,7 +3,15 @@ import cc3d
 import numpy as np
 import torch.nn.functional as F
 from pathlib import Path
-from torch import load as torch_load, from_numpy as torch_from_numpy, cat as torch_cat, logical_or as torch_logical_or, logical_not as torch_logical_not, logical_and as torch_logical_and
+from torch import ( 
+    Tensor,
+    load as torch_load, 
+    from_numpy as torch_from_numpy, 
+    cat as torch_cat, 
+    logical_or as torch_logical_or, 
+    logical_and as torch_logical_and,
+    where as torch_where
+)
 from typing import List, Union
 from monai.config import KeysCollection
 from monai.transforms import *
@@ -40,6 +48,7 @@ class CropToMask(MapTransform):
                 self.keys
             ), "If provided separately for each key, use_class list needs to have same length as keys."
             self.use_class = use_class
+    
 
     def __call__(self, data):
         # only load the mask image for the first time, then store bbox info in datadict for next epochs
@@ -223,3 +232,18 @@ class ConvertBraTSClassesToMultiLabelsd(MapTransform):
                 raise KeyError(f"Specified key '{key}' not found in data.")
 
         return d
+
+class MultiLabelsToBraTSClasses(Transform):
+    """
+    Convert multi-channel predictions to single channel labels
+    """
+
+    def __call__(self, outputs: Tensor):
+        # ET is label 3
+        single_channel = torch_where(outputs[:,2] == 1, 3, 0)
+        # TC is label 3 and 1 merged -> exclude ET from TC to find 1
+        single_channel[torch_logical_and(~(outputs[:,2] == 1), outputs[:,0] == 1)] = 1
+        # WT is all labels combined -> extract TC from WT
+        single_channel[torch_logical_and(~(outputs[:,0] == 1), outputs[:,1] == 1)] = 2
+
+        return single_channel
