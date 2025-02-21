@@ -115,24 +115,24 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         })
         # if "seg" in self.cfg.datasets.sequences_to_use:
         if "seg" in self.output_tasks:
-            
-            del self.metrics # TODO: fix this with torhcmetrics DiceScore later
-            self.metrics = {}
-            self.metrics["seg"] = {
-                "dsc": DiceHelper(
-                    include_background=True,
-                    sigmoid=True,
-                    get_not_nans=False,
-                    reduction="mean",
-                ),
-                # "dsc": Dice(
-                # num_classes=self.model.output_adapters.seg.out_channels,
-                # # ignore_index=0
-                # ), 
-                # "ce": CrossEntropyLoss(ignore_index=0), 
-                # "ce": CrossEntropyLoss(), 
+            # self.metrics = {}
+            # self.metrics["seg"] = {
+            #     "dsc": DiceHelper(
+            #         include_background=True,
+            #         sigmoid=True,
+            #         get_not_nans=False,
+            #         reduction="mean",
+            #     ),
+            self.metrics["seg"] = torch.nn.ModuleDict({
+                "dsc": DiceScore(
+                num_classes=self.model.output_adapters.seg.out_channels,
+                average="macro",
+                # ignore_index=0
+                ), 
+            # "ce": CrossEntropyLoss(ignore_index=0), 
+            "ce": CrossEntropyLoss(), 
                 # "mIoU": MeanIoU(num_classes=self.model.output_adapters.seg.out_channels, include_background=False, input_format='index'), 
-            }
+            })
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple:
         (selected_patches,
@@ -218,7 +218,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
 
         pairs = []
         for task, pred in reconstructed.items():
-            pair = (pred, batch[task]) if task != "seg" else (pred, batch[task].int())
+            pair = (pred, batch[task]) if task != "seg" else (pred.sigmoid() > 0.5, batch[task].int())
             pairs.append(pair)
 
             if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_metrics_every_nth_val) == 0:

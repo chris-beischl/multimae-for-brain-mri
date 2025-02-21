@@ -28,26 +28,31 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
         # Accuracy, F1, AUROC, MCC
         # TODO: handle binary classifciation case 
         # TODO: tasks can have different number of classes -> Need to handle this
-        self.task = 'binary' if self.num_classes == 2 else 'multiclass'
+        self.task = 'binary' if self.num_classes <= 2 else 'multiclass'
         self.metrics = torch.nn.ModuleDict({
-            # 'label': torch.nn.ModuleDict({
-            "acc": Accuracy(task=self.task, num_classes=self.num_classes,average='none'),
-            "f1": F1Score(task=self.task, num_classes=self.num_classes,average='none'),
-            "auroc": AUROC(task=self.task, num_classes=self.num_classes,average='none'),
-            "mcc": MatthewsCorrCoef(task=self.task, num_classes=self.num_classes,),
+            'label': torch.nn.ModuleDict({
+                "acc": Accuracy(task=self.task, num_classes=self.num_classes,average='none'),
+                "f1": F1Score(task=self.task, num_classes=self.num_classes,average='none'),
+                "auroc": AUROC(task=self.task, num_classes=self.num_classes,average='none'),
+                "mcc": MatthewsCorrCoef(task=self.task, num_classes=self.num_classes,),
             # }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
-            # })
+            })
         })
+
+    def forward(self, batch: dict, **kwargs) -> dict:
+        return self.model(batch, return_as_dict=True)
     
     def _training_loss(self, outputs: dict, batch: dict) -> tuple: 
         preds_targets = []
         for task, reconstructed in outputs['reconstructed_patches'].items(): 
+            if self.task == "binary":
+                reconstructed = reconstructed.flatten()
             preds_targets.append((reconstructed, batch[task]))
         total_loss, _ = self.loss(preds_targets)
         return total_loss
     
     def training_step(self, batch: dict, batch_idx: int) -> dict: 
-        outputs = self.model(batch, return_as_dict=True)
+        outputs = self(batch)
         total_loss = self._training_loss(outputs, batch)
         
         self.log("loss/train", total_loss, on_step=False, on_epoch=True, sync_dist=True)
@@ -59,16 +64,16 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
         pass 
     
     def validation_step(self, batch: dict, batch_idx: int):
-        outputs = self.model(batch, return_as_dict=True)
+        outputs = self(batch)
         reconstructed = outputs['reconstructed_patches']
         
         pairs = []
-        for task, pred in reconstructed.items():
-            pairs.append((pred, batch[task]))
+        for task, pred in reconstructed.items(): 
             if self.task == "binary":   
-                pair = (pred.argmax(dim=1), batch[task])
+                pair = (pred.flatten(), batch[task])
             else: 
                 pair = (pred, batch[task])
+            pairs.append(pair)
             if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_metrics_every_nth_val) == 0:
                 for name, metric in self.metrics[task].items():
                     # print(f"{name}:")
@@ -88,25 +93,10 @@ class ClassificationTrainer(MultiMAEClassificationTrainer):
         self.model = getattr(models, self.cfg.model.model_name)(
             **self.cfg.model.model_params
             )
-    
-    def training_step(self, batch, batch_idx):
-        out = self.model(batch["images"])
-        total_loss, _ = self.loss([(out, batch["label"])])
-        self.log("loss/train", total_loss, on_step=False, on_epoch=True, sync_dist=True,batch_size=out.shape[0])
         
-        return total_loss
-
-    def validation_step(self, batch, batch_idx):
+    def forward(self, batch: dict, **kwargs) -> dict:
         out = self.model(batch["images"])
-        total_loss, _ = self.loss([(out, batch["label"])])
-        self.log("loss/val", total_loss,on_step=False, on_epoch=True, sync_dist=True,)
-
-        for name, metric in self.metrics.items():
-            metric_val = metric(out, batch["label"]).mean()
-            self.log(f"val/{name}", metric_val.item(), on_epoch=True, sync_dist=True,batch_size=out.shape[0])
-
-    def test_step(self, batch, batch_idx):
-        #TODO: implement class-wise
-        pass
+        return {"reconstructed_patches": {"label": out}} # make it compatible with the parent class
+    
 
     

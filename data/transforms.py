@@ -199,6 +199,8 @@ class LoadPreprocessedData(Transform):
                 )
         return data_dict
 
+## adding label_offset parameter for compatibility with synthseg-merged masks there: label_offset=16
+
 class ConvertBraTSClassesToMultiLabelsd(MapTransform):
     """
     Convert labels to multi channels based on brats classes:
@@ -213,8 +215,10 @@ class ConvertBraTSClassesToMultiLabelsd(MapTransform):
         self,
         keys: KeysCollection,
         allow_missing_keys: bool = False,
+        label_offset: int = 0
     ):
         super().__init__(keys, allow_missing_keys)
+        self.label_offset = label_offset
 
     def __call__(self, data):
         d = dict(data)
@@ -222,12 +226,12 @@ class ConvertBraTSClassesToMultiLabelsd(MapTransform):
             if key in d:
                 result = []
                 # merge label 1 and label 3 to construct TC
-                result.append(torch_logical_or(d[key] == 1, d[key] == 3))
+                result.append(torch_logical_or(d[key] == self.label_offset+1, d[key] == self.label_offset+3))
                 # merge labels 1, 2 and 3 to construct WT
-                result.append(torch_logical_or(torch_logical_or(d[key] == 2, d[key] == 3), d[key] == 1))
+                result.append(torch_logical_or(torch_logical_or(d[key] == self.label_offset+2, d[key] == self.label_offset+3), d[key] == self.label_offset+1))
                 # label 3 is ET
-                result.append(d[key] == 3)
-                d[key] = torch_cat(result, axis=0).float()
+                result.append(d[key] == self.label_offset+3)
+                d[key] = torch_cat(result, axis=0)
             elif not self.allow_missing_keys:
                 raise KeyError(f"Specified key '{key}' not found in data.")
 
@@ -237,13 +241,15 @@ class MultiLabelsToBraTSClasses(Transform):
     """
     Convert multi-channel predictions to single channel labels
     """
+    def __init__(self, label_offset: int = 0):
+        self.label_offset = label_offset
 
     def __call__(self, outputs: Tensor):
         # ET is label 3
-        single_channel = torch_where(outputs[:,2] == 1, 3, 0)
+        single_channel = torch_where(outputs[:,self.label_offset+2] == 1, self.label_offset+3, 0)
         # TC is label 3 and 1 merged -> exclude ET from TC to find 1
-        single_channel[torch_logical_and(~(outputs[:,2] == 1), outputs[:,0] == 1)] = 1
+        single_channel[torch_logical_and(~(outputs[:,self.label_offset+2] == 1), outputs[:,self.label_offset+0] == 1)] = self.label_offset+1
         # WT is all labels combined -> extract TC from WT
-        single_channel[torch_logical_and(~(outputs[:,0] == 1), outputs[:,1] == 1)] = 2
+        single_channel[torch_logical_and(~(outputs[:,self.label_offset+0] == 1), outputs[:,self.label_offset+1] == 1)] = self.label_offset+2
 
         return single_channel

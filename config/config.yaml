@@ -12,11 +12,11 @@ general:
   log_pth: ./logs #directory to create a subdirectory for the experiment results
   log_wandb: True
   run_id: null
-  training_type: baseline_classifier
+  training_type: baseline_classifier #baseline_classifier
 
 datasets:
-  train_paths_json: ./datasets/paths_bratsmets_val.json 
-  val_paths_json: ./datasets/paths_bratsmets_val.json 
+  train_paths_json: ./datasets/paths_debug2.json
+  val_paths_json: ./datasets/paths_no_aurora_val.json
   test_paths_json: ./datasets/paths_bratsmets_val.json  #./datasets/brats_paths_train.json 
   sequences_to_use: [t1, t1c, t2, fla, seg]
   # disease_book: ./datasets/disease_book.json
@@ -28,58 +28,56 @@ datasets:
 
 transforms:
   train:
-    CropForegroundd: 
-      keys: [images, seg]
-      source_key: images 
-    RandSpatialCropd:
-      keys: [images, seg]
-      roi_size: [96,96,96]
-      random_size: False
-      random_center: True
-    # ResizeWithPadOrCropd: 
-    #   keys: [images, seg]
-    #   spatial_size: [160,192,144]
-    RandAdjustContrastd:
-      keys: images
-      prob: 0.5
-      gamma: [0.5, 1.5]
-    RandGaussianSmoothd:
-      keys: images
-      prob: 0.5
-      # sigma: [0.5, 1.5]
-    RandFlipd:
-      keys: [images,seg]
-      spatial_axis: [0,1]
-      prob: 0.5
-    RandRotated:
-      keys: [images,seg]
-      mode: ['bilinear', 'nearest']
-      prob: 0.5  
-      range_x: 0.17
-      range_y: 0.17
-      range_z: 0.17
-      keep_size: True
-  test: 
-    CropForegroundd: 
-      keys: [images, seg]
-      source_key: images 
-    RandSpatialCropd:
-      keys: [images, seg]
-      roi_size: [96,96,96]
-      random_size: False
-      random_center: True
-    # ResizeWithPadOrCropd: 
-    #   keys: [images, seg]
-    #   spatial_size: [160,192,144]
-    # Resized:
-    #   keys: images
-    #   spatial_size: [-1,-1,24]
+    RandZoomd: 
+      keys: ["images", "seg", "synthseg", "synthseg_coarse"]
+      allow_missing_keys: True
+      prob: 0.4
+      min_zoom: 1.0 
+      max_zoom: 1.4
+      mode: ['trilinear', 'nearest-exact', 'nearest-exact', 'nearest-exact']
+    RandFlipd: 
+      keys: ["images", "seg", "synthseg", "synthseg_coarse"]
+      allow_missing_keys: True
+      prob: 0.4
+      spatial_axis: [0, 1]  # Flips: 0 = Saggital plane, 1 = Coronal plane, 2 = Transverse plane
+    RandAdjustContrastd: 
+      keys: ["images"]
+      allow_missing_keys: True
+      prob: 0.4
+      gamma: [0.5, 2.0]  # what's a good value? 
+      retain_stats: False 
+  norm: 
+    ScaleIntensityRangePercentilesd: 
+      keys: "images"
+      lower: 0.5
+      upper: 99.5
+      b_min: -1 
+      b_max: 1
+      clip: True
+      relative: False
+      channel_wise: True
+  shape: 
+    ExtractLargestTumor: 
+      keys: [seg]
+      allow_missing_keys: True
+      mask_key: seg
+      use_class: 2
+    CropToMask: 
+      keys: ["images", "seg", "synthseg", "synthseg_coarse"]
+      allow_missing_keys: True
+      mask_key: seg
+      min_dim: [96, 96, 96]
+      use_class: 2
+    ConvertBraTSClassesToMultiLabelsd:
+      keys: seg
+    
+    
 
 loader:
   num_workers: 1
   batch_size:
     train: 8 # per gpu, 16 seems to be the max for 48G
-    test: 1
+    test: 8
   shuffle:
     train: True
     test: False
@@ -90,22 +88,31 @@ model:
   model_params:
     spatial_dims: 3
     n_input_channels: 4
-    num_classes: 3
+    num_classes: 1
     
-    # img_size: [96,96,96]
-    # patch_size: 16
-    # # Vit-B
-    # embed_dim: 768
-    # num_heads: 12
-    # depth: 12
-    # mask_ratio: 0.5 # equal for all modalities
-    # decoder_reconstruct_rate: 1.0
-    # # # Vit-Ti for output adapters - default is as in paper
-    # decoder_depth: 3
-    # decoder_num_heads: 12
-    # decoder_embed_dim: 768
-    # # use_x_attn_block: True
-    # num_seg_classes: 4
+  # pretrain_path: /home/cerdur/multimae-for-brain-mri/logs/pretrain_noseg_075dirichlet_2000/epoch499.ckpt
+  # pretrain_input_adapters: ['t1', 't1c', 't2', 'fla']
+  # pretrain_output_adapters: []
+  # model_params:
+  #   img_size: [160,176,144]
+  #   patch_size: 16
+  #   # Vit-B
+  #   embed_dim: 768
+  #   num_heads: 12
+  #   depth: 12
+  #   mask_ratio: 0.0 # equal for all modalities
+  #   decoder_reconstruct_rate: 1.0
+  #   decoder_depth: 4
+  #   decoder_num_heads: 4
+  #   decoder_embed_dim: 256
+  #   # use_x_attn_block: True
+  #   # num_seg_classes: 3
+  #   # seg_output_adapter_type: unetr
+  #   input_tasks: ['t1', 't1c', 't2', 'fla']
+  #   output_tasks: []
+  #   classifier: linear
+  #   num_classes: 1
+  #   leave_one_out: False
 
 
 # irrelevant for testing
@@ -138,7 +145,8 @@ training:
   loss:
     loss_instances:
       # define loss per modality - needs to be list or hydra gives repeated keys error
-      - CrossEntropyLoss: {}
+      - BCEWithLogitsLoss: {}
+      # - CrossEntropyLoss: {}
       # - MSELoss: {}
       # - MSELoss: {}
       # - MSELoss: {}
