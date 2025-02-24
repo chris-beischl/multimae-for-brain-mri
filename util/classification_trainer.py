@@ -29,11 +29,12 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
         # TODO: handle binary classifciation case 
         # TODO: tasks can have different number of classes -> Need to handle this
         self.task = 'binary' if self.num_classes <= 2 else 'multiclass'
+        average = 'none' if self.task == 'binary' else 'macro'
         self.metrics = torch.nn.ModuleDict({
             'label': torch.nn.ModuleDict({
-                "acc": Accuracy(task=self.task, num_classes=self.num_classes,average='none'),
-                "f1": F1Score(task=self.task, num_classes=self.num_classes,average='none'),
-                "auroc": AUROC(task=self.task, num_classes=self.num_classes,average='none'),
+                "acc": Accuracy(task=self.task, num_classes=self.num_classes,average=average),
+                "f1": F1Score(task=self.task, num_classes=self.num_classes,average=average),
+                "auroc": AUROC(task=self.task, num_classes=self.num_classes,average=average),
                 "mcc": MatthewsCorrCoef(task=self.task, num_classes=self.num_classes,),
             # }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
             })
@@ -76,8 +77,13 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
             pairs.append(pair)
             if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_metrics_every_nth_val) == 0:
                 for name, metric in self.metrics[task].items():
+                # for name, metric in self.metrics[task].items():
                     # print(f"{name}:")
-                    metric_val = metric(*pair)
+                    if name == 'auroc': 
+                        metric_val = metric(pred, batch[task].long())
+                    else:
+                        metric_val = metric(*pair)
+                    # print(f"{name}: {metric_val}")
                     # print(f"{name}: {metric_val}")
                     self.log(f"val/{name}/{task}", metric_val, on_epoch=True, sync_dist=True,batch_size=pred.shape[0])
         total_loss, _ = self.loss(pairs)
