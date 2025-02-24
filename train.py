@@ -9,6 +9,7 @@ from pytorch_lightning.trainer import Trainer
 from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
 
 from config import Config, load_config_store
+from omegaconf import OmegaConf
 from data import get_datasets, get_dataloaders
 from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassificationTrainer, ClassificationTrainer
 from util.multimae_checkpoint import MultiMAECheckpoint
@@ -106,7 +107,7 @@ def main(cfg: Config) -> None:
 
     cfg = init_experiment(cfg)
     
-    print(cfg)
+    print(OmegaConf.to_yaml(cfg))
     print(f"Has CUDA: {torch.cuda.is_available()}")
     
     torch.multiprocessing.set_sharing_strategy('file_system') 
