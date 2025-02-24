@@ -307,6 +307,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
                     outputs[seq] = label_remapper(outputs[seq])
                 # print(f"outputs[{seq}].shape: {outputs[seq].shape}")
                 recon_img = outputs[seq][idx % batch_size,...,outputs[seq].shape[-1]//2].detach().cpu().numpy() 
+                recon_img = recon_img.squeeze()
                 ax[1].imshow(recon_img, cmap=cmap)
                 ax[1].set_title(f"reconstructed_{seq}")
                 for x in ax:
