@@ -184,6 +184,13 @@ def interpolate_pos_embed(
     return pos_embed
 
 
+def remove_range(x: torch.Tensor, r: Tuple[int, int], dim: int = 1) -> torch.Tensor:
+    return torch.cat([x[:, : r[0]], x[:, r[1] :]], dim=dim)
+
+
+def pop_range(x: torch.Tensor, r: Tuple[int, int], dim: int = 1) -> Tuple[torch.Tensor, torch.Tensor]:
+    return x[:, r[0] : r[1]], torch.cat([x[:, : r[0]], x[:, r[1] :]], dim=dim)
+
 # =============================================================================
 # DRLoc for multiple tasks
 
@@ -330,6 +337,56 @@ class CrossAttention(nn.Module):
         x = self.proj_drop(x)
         return x
 
+class FullAttention(nn.Module):
+    # Copied from MultiMAE code
+    # TODO: Add source of original code
+    def __init__(
+        self,
+        dim,
+        num_heads=8,
+        qkv_bias=False,
+        attn_drop=0.0,
+        proj_drop=0.0,
+        norm_layer=None,
+    ):
+        super().__init__()
+        self.num_heads = num_heads
+        head_dim = dim // num_heads
+        self.scale = head_dim**-0.5
+
+        self.q = nn.Linear(dim, dim, bias=qkv_bias)
+        self.kv = nn.Linear(dim, dim * 2, bias=qkv_bias)
+
+        self.attn_drop = nn.Dropout(attn_drop)
+        self.proj = nn.Linear(dim, dim)
+        self.proj_drop = nn.Dropout(proj_drop)
+
+    def forward(self, x, context):
+        B, N, C = x.shape
+        _, M, _ = context.shape
+        
+        full_context = torch.cat([context, x], dim=1)
+
+        q = (
+            self.q(x)
+            .reshape(B, N, self.num_heads, C // self.num_heads)
+            .permute(0, 2, 1, 3)
+        )
+        kv = (
+            self.kv(full_context)
+            .reshape(B, M + N, 2, self.num_heads, C // self.num_heads)
+            .permute(2, 0, 3, 1, 4)
+        )
+        k, v = kv[0], kv[1]
+
+        attn = (q @ k.transpose(-2, -1)) * self.scale
+        attn = attn.softmax(dim=-1)
+        attn = self.attn_drop(attn)
+
+        x = (attn @ v).transpose(1, 2).reshape(B, N, -1)
+        x = self.proj(x)
+        x = self.proj_drop(x)
+        return x
 
 # Copied Block from timm and lightly adjusted
 class CrossAttentionBlock(nn.Module):
@@ -355,6 +412,7 @@ class CrossAttentionBlock(nn.Module):
         self.context_norm = norm_layer(dim)
         # logger.info(f"{self.query_norm=}, {self.context_norm=}")
 
+        # self.xattn = FullAttention(
         self.xattn = CrossAttention(
             dim,
             num_heads=num_heads,

@@ -24,6 +24,7 @@ from models.multimae3d_utils import (
     interpolate_pos_embed,
     CrossAttention,
     CrossAttentionBlock,
+    pop_range, 
 )
 import models.multimae3d_unetr as UNETR
 
@@ -331,6 +332,7 @@ class SpatialOutputAdapter(nn.Module):
         # the query only uses context tokens specific for this task
         # if task is not in the encoder tokens, all query tokens will be masked
         if task_range is not None:
+            # queries, context_tokens = pop_range(context_tokens, task_range)
             queries = context_tokens[:, task_range[0] : task_range[1]]
             queries = torch.cat([queries, masked_tokens], dim=1)
         else:
