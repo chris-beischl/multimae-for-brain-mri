@@ -14,6 +14,8 @@ class TrainingType(Enum):
     classifier = 1
     baseline_classifier = 2
     baseline_segmentation = 3
+    segmentation = 4
+    multilabel_segmentation = 5
 
 @dataclass
 class GeneralConfig:

@@ -109,7 +109,6 @@ class SpatialOutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-
         # super().__init__(*args, **kwargs)
         super().__init__()
 
@@ -426,7 +425,7 @@ class SegmenterOutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        super().__init__()
 
         # =====================================================================
         # store additional parameters here:
@@ -605,7 +604,7 @@ class SETROutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        super().__init__()
 
         # =====================================================================
         # store additional parameters here:
@@ -778,7 +777,7 @@ class ConvSpatialOutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        super().__init__()
 
         if reconstruct_rate < 1.0:
             raise NotImplementedError
@@ -889,7 +888,7 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        super().__init__()
 
         if reconstruct_rate < 1.0:
             raise NotImplementedError
@@ -1014,7 +1013,7 @@ class UNETROutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        super().__init__()
 
         if reconstruct_rate < 1.0:
             raise NotImplementedError
@@ -1203,7 +1202,7 @@ class LinearOutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        super().__init__()
         
         self.num_classes = num_classes
         self.enc_embed_dim = enc_embed_dim

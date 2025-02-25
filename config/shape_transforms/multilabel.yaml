@@ -1,0 +1,12 @@
+CropForegroundd: 
+  keys: [images, seg, synthseg, synthseg_coarse]
+  allow_missing_keys: True
+  source_key: images 
+ResizeWithPadOrCropd: 
+  keys: [images, seg, synthseg, synthseg_coarse]
+  allow_missing_keys: True
+  spatial_size: ${model.model_params.img_size}
+  value: 0
+ConvertBraTSClassesToMultiLabelsd:
+  keys:
+  - seg

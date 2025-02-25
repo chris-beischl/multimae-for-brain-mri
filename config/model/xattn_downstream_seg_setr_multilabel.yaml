@@ -1,0 +1,8 @@
+defaults: 
+  - xattn_default_multimae.yaml
+  - _self_
+
+model_params:
+  output_tasks: ['seg']
+  num_seg_classes: 3
+  seg_output_adapter_type: setr

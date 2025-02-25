@@ -39,7 +39,7 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
             # }) for mod in self.cfg.datasets.sequences_to_use if mod != "seg"
             })
         })
-
+        
     def forward(self, batch: dict, **kwargs) -> dict:
         return self.model(batch, return_as_dict=True)
     
@@ -77,14 +77,10 @@ class MultiMAEClassificationTrainer(MultiMAEBaseTrainer):
             pairs.append(pair)
             if (self.trainer.current_epoch + 1) % (self.trainer.check_val_every_n_epoch * self.cfg.training.log_metrics_every_nth_val) == 0:
                 for name, metric in self.metrics[task].items():
-                # for name, metric in self.metrics[task].items():
-                    # print(f"{name}:")
                     if name == 'auroc': 
                         metric_val = metric(pred, batch[task].long())
                     else:
                         metric_val = metric(*pair)
-                    # print(f"{name}: {metric_val}")
-                    # print(f"{name}: {metric_val}")
                     self.log(f"val/{name}/{task}", metric_val, on_epoch=True, sync_dist=True,batch_size=pred.shape[0])
         total_loss, _ = self.loss(pairs)
         self.log("loss/val", total_loss,on_step=False, on_epoch=True, sync_dist=True,)

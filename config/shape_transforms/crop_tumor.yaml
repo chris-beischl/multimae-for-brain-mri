@@ -1,0 +1,10 @@
+ExtractLargestTumor: 
+  keys: [seg]
+  mask_key: seg
+  use_class: 2
+CropToMask:
+  keys: [images, seg, synthseg, synthseg_coarse]
+  allow_missing_keys: True 
+  mask_key: seg
+  use_class: 2
+  min_dim: ${model.model_params.img_size} 

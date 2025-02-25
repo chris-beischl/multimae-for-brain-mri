@@ -1,0 +1,6 @@
+defaults: 
+  - default_multimae.yaml
+  - _self_
+
+model_params:
+  use_x_attn_block: True

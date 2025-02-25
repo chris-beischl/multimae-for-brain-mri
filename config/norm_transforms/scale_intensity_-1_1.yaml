@@ -1,0 +1,9 @@
+ScaleIntensityRangePercentilesd: 
+  keys: "images"
+  lower: 0.5
+  upper: 99.5
+  b_min: -1 
+  b_max: 1
+  clip: True
+  relative: False
+  channel_wise: True

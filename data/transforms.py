@@ -56,10 +56,14 @@ class CropToMask(MapTransform):
         for key, use_class in zip(self.keys, self.use_class):
             if f"crop_bounding_box:{use_class}" not in data:
                 mask = data[self.mask_key].squeeze(0).numpy()
-                data[f"crop_bounding_box:{use_class}"], data[f"pad_bounding_box:{use_class}"] = CropToMask.get_bbox(
-                    mask, self.margin, self.min_dim, use_class
-                )
-
+                try:
+                    data[f"crop_bounding_box:{use_class}"], data[f"pad_bounding_box:{use_class}"] = CropToMask.get_bbox(
+                        mask, self.margin, self.min_dim, use_class
+                    )
+                except Exception as e:
+                    print(f"Error in patient {data['patient_id']}: {e}")
+                    print(f"{self.use_class=}")
+                    raise e
             bbox = data[f"crop_bounding_box:{use_class}"]
             padding = [ i for tuples in data[f"pad_bounding_box:{use_class}"]
                 for i in list(reversed(tuples))

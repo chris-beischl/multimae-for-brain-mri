@@ -584,7 +584,7 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
         batch_size=cfg.loader.batch_size.test,
         num_workers=cfg.loader.num_workers,
         collate_fn=list_data_collate,
-        shuffle=cfg.loader.shuffle.test,
+        shuffle=cfg.loader.shuffle.train,
     )
 
     test_loader = DataLoader(

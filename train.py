@@ -11,7 +11,7 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 from config import Config, load_config_store
 from omegaconf import OmegaConf
 from data import get_datasets, get_dataloaders
-from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassificationTrainer, ClassificationTrainer
+from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassificationTrainer, ClassificationTrainer, MultiMAESegmentationTrainer
 from util.multimae_checkpoint import MultiMAECheckpoint
 
 print("finished importing.") 
@@ -23,6 +23,10 @@ def train(cfg, train_loader, val_loader):
     
     if 'training_type' not in cfg.general or cfg.general.training_type.name == 'autoencoder': 
         base = MultiMAETrainer(cfg)
+    elif cfg.general.training_type.name == 'segmentation': 
+        base = MultiMAESegmentationTrainer(cfg)
+    elif cfg.general.training_type.name == 'multilabel_segmentation': 
+        base = MultiMAESegmentationTrainer(cfg, multilabel=True)
     elif cfg.general.training_type.name == 'classifier': 
         base = MultiMAEClassificationTrainer(cfg)
     elif cfg.general.training_type.name == 'baseline_classifier':

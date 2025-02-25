@@ -1,0 +1,6 @@
+defaults: 
+  - xattn_linear_classifier.yaml
+  - _self_
+
+model_params:
+  num_classes: 1

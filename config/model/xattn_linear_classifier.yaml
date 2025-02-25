@@ -1,0 +1,8 @@
+defaults: 
+  - xattn_default_multimae.yaml
+  - _self_
+
+model_params:
+  output_tasks: []
+  classifier: linear
+  num_classes: 2

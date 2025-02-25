@@ -1,0 +1,6 @@
+defaults: 
+  - xattn_linear_binary_classifier.yaml
+  - _self_
+
+model_params:
+  img_size: [96, 96, 96]
