@@ -109,7 +109,9 @@ class SpatialOutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+
+        # super().__init__(*args, **kwargs)
+        super().__init__()
 
         # =====================================================================
         # store additional parameters here:

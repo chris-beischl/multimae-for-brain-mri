@@ -38,6 +38,7 @@ from models.multimae3d_adapters import (
     PatchConvSpatialOutputAdapter, 
     LinearOutputAdapter, 
 )
+from models import multimae3d_adapters
 
 # =============================================================================
 # MultiMAE for 3D data
@@ -573,123 +574,49 @@ def instantiate_output_adapters(
     num_classes: Optional[str] = None, 
     **kwargs,
 ):
+    
+    adapter_opts = {
+        'img_size': img_size, 
+        'patch_size': patch_size, 
+        'embed_dim': decoder_embed_dim, 
+        'num_heads': decoeder_num_heads,
+        'depth': decoder_depth, 
+        'num_learnable_tokens': decoder_num_learnable_tokens, 
+        'has_learnable_embed': decoder_has_learnable_embed, 
+        'use_x_attn_block': use_x_attn_block, 
+        'pos_embed_type': pos_embed_type, 
+        'reconstruct_rate': decoder_reconstruct_rate,  
+        'reconstruct_all_testing': decoder_reconstruct_all_testing, 
+        'segmenter_patch_div': segmenter_patch_div, 
+        
+    }
+
+    # for backwards compatibility
+    ADAPTERS = {
+        'spatial': SpatialOutputAdapter, 
+        'segmenter': SegmenterOutputAdapter, 
+        'setr': SETROutputAdapter, 
+        'unetr': UNETROutputAdapter,
+        'conv_spatial': ConvSpatialOutputAdapter, 
+        'patch_conv_spatial': PatchConvSpatialOutputAdapter, 
+        'linear': LinearOutputAdapter,
+    }
+    
     print(output_tasks)
     output_tasks = output_tasks if output_tasks is not None else cfg.datasets.sequences_to_use
     output_adapters = []
+    
     for task in output_tasks:
         print(task)
-        if task == "seg":
-            if seg_output_adapter_type == "spatial":
-                adapter = SpatialOutputAdapter(
-                    1 if task != "seg" else num_seg_classes,
-                    img_size,
-                    patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    num_learnable_tokens=decoder_num_learnable_tokens,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                )
-            elif seg_output_adapter_type == "segmenter":
-                adapter = SegmenterOutputAdapter(
-                    out_channels=num_seg_classes,
-                    img_size=img_size,
-                    patch_size=patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                    segmenter_patch_div=segmenter_patch_div
-                )
-            elif seg_output_adapter_type == "setr":
-                adapter = SETROutputAdapter(
-                    out_channels=num_seg_classes,
-                    img_size=img_size,
-                    patch_size=patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                )
-            elif seg_output_adapter_type in ["conv_spatial", "patch_conv_spatial"]:
-                adapter_class = ConvSpatialOutputAdapter if output_adapter_type == "conv_spatial" else PatchConvSpatialOutputAdapter
-                adapter = adapter_class(
-                    1 if task != "seg" else num_seg_classes,
-                    img_size,
-                    patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    num_learnable_tokens=decoder_num_learnable_tokens,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                )
-            elif seg_output_adapter_type == "unetr":
-                adapter = UNETROutputAdapter(
-                    out_channels=num_seg_classes,
-                    img_size=img_size,
-                    patch_size=patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                )
-            else:
-                raise NotImplementedError(
-                    f"seg_output_adapter_type {seg_output_adapter_type} not implemented"
-                )
-        else:
-            if output_adapter_type == "spatial":
-                adapter = SpatialOutputAdapter(
-                    1 if task != "seg" else num_seg_classes,
-                    img_size,
-                    patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    num_learnable_tokens=decoder_num_learnable_tokens,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                )
-            elif output_adapter_type in ["conv_spatial", "patch_conv_spatial"]:
-                adapter_class = ConvSpatialOutputAdapter if output_adapter_type == "conv_spatial" else PatchConvSpatialOutputAdapter
-                adapter = adapter_class(
-                    1 if task != "seg" else num_seg_classes,
-                    img_size,
-                    patch_size,
-                    embed_dim=decoder_embed_dim,
-                    num_heads=decoeder_num_heads,
-                    depth=decoder_depth,
-                    num_learnable_tokens=decoder_num_learnable_tokens,
-                    has_learnable_embed=decoder_has_learnable_embed,
-                    use_x_attn_block=use_x_attn_block,
-                    pos_embed_type=pos_embed_type,
-                    reconstruct_rate=decoder_reconstruct_rate,
-                    reconstruct_all_testing=decoder_reconstruct_all_testing,
-                )
-        output_adapters.append((task, adapter))
+        out_channels = num_seg_classes if task == 'seg' else 1
+        adapter_type = seg_output_adapter_type if task == 'seg' else output_adapter_type
+        if adapter_type in ADAPTERS: 
+            adapter = ADAPTERS[adapter_type]
+        else: 
+            adapter = getattr(multimae3d_adapters, adapter_type)
+        adapter = adapter(**adapter_opts, out_channels=out_channels)
+        output_adapters.append((task,adapter))
+    
     if classifier == 'linear': 
         print(f"classifier")
         assert num_classes is not None, "classification adapter requires number of classes specified"
