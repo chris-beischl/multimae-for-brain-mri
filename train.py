@@ -11,7 +11,7 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 from config import Config, load_config_store
 from omegaconf import OmegaConf
 from data import get_datasets, get_dataloaders
-from util import init_experiment, wandblogger, MultiMAETrainer, MultiMAEClassificationTrainer, ClassificationTrainer, MultiMAESegmentationTrainer
+from util import init_experiment, wandblogger, init_trainer
 from util.multimae_checkpoint import MultiMAECheckpoint
 
 print("finished importing.") 
@@ -21,18 +21,7 @@ load_config_store()
 
 def train(cfg, train_loader, val_loader):
     
-    if 'training_type' not in cfg.general or cfg.general.training_type.name == 'autoencoder': 
-        base = MultiMAETrainer(cfg)
-    elif cfg.general.training_type.name == 'segmentation': 
-        base = MultiMAESegmentationTrainer(cfg)
-    elif cfg.general.training_type.name == 'multilabel_segmentation': 
-        base = MultiMAESegmentationTrainer(cfg, multilabel=True)
-    elif cfg.general.training_type.name == 'classifier': 
-        base = MultiMAEClassificationTrainer(cfg)
-    elif cfg.general.training_type.name == 'baseline_classifier':
-        base = ClassificationTrainer(cfg)
-    else: 
-        raise NotImplementedError
+    base = init_trainer(cfg)
     
     trainer_opts = {
         "max_epochs": cfg.training.num_epochs,
@@ -60,18 +49,7 @@ def train(cfg, train_loader, val_loader):
 
     # Load pretrained model, but needs to be saved through lightning
     if cfg.model.pretrain_path:
-        # if str(cfg.training.continue_epoch).isdigit():
-        #     ckpt_name = f"epoch={cfg.testing.test_epoch}.ckpt"
-        # else:
-        #     ckpt_name = f"best_model.ckpt"
-        # load_path = cfg.training.continue_ckpt / "checkpoints" / ckpt_name
-        
-        # base.load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
         base.load_model_checkpoints(cfg.model.pretrain_path, load_input_adapters=cfg.model.pretrain_input_adapters, load_output_adapters=cfg.model.pretrain_output_adapters)
-        # base = MultiMAETrainer.load_from_checkpoint(
-        #     cfg.model.pretrain_path,
-        #     # cfg=cfg
-        # )
 
     if "freeze_weights" in cfg.training and cfg.training.freeze_weights is not None: 
         base.freeze_weights(cfg.training.freeze_weights)

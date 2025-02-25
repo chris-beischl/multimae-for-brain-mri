@@ -10,6 +10,10 @@ from monai.utils.misc import set_determinism
 from pytorch_lightning.loggers import WandbLogger
 # from models import UniBrain, beforeFuse, ModelRes
 
+from util.autoencoder_trainer import MultiMAETrainer, BaseTrainer
+from util.classification_trainer import MultiMAEClassificationTrainer, ClassificationTrainer
+from util.segmentation_trainer import MultiMAESegmentationTrainer
+
 import wandb.util
 
 # from data import get_datasets, get_dataloaders
@@ -49,6 +53,20 @@ import wandb.util
 
 
 #     return image_encoder, text_encoder, tokenizer, fuseModule, unibrain
+
+def init_trainer(cfg): 
+    if 'training_type' not in cfg.general or cfg.general.training_type.name == 'autoencoder': 
+        return MultiMAETrainer(cfg)
+    elif cfg.general.training_type.name == 'segmentation': 
+        return MultiMAESegmentationTrainer(cfg)
+    elif cfg.general.training_type.name == 'multilabel_segmentation': 
+        return MultiMAESegmentationTrainer(cfg, multilabel=True)
+    elif cfg.general.training_type.name == 'classifier': 
+        return MultiMAEClassificationTrainer(cfg)
+    elif cfg.general.training_type.name == 'baseline_classifier':
+        return ClassificationTrainer(cfg)
+    else: 
+        raise NotImplementedError
 
 def init_experiment(cfg):
     print("#" * 40 + " Experiment: {} ".format(cfg.name) + "#" * 40)

@@ -6,13 +6,13 @@ from pytorch_lightning.callbacks import ModelCheckpoint, EarlyStopping, Learning
 
 from config import Config, load_config_store
 from data import get_datasets, get_dataloaders
-from util import init_experiment, wandblogger, MultiMAETrainer
+from util import init_experiment, wandblogger, init_trainer
 
 load_config_store()
 
 def test(cfg, test_loader):
     
-    base = MultiMAETrainer(cfg)
+    base = init_trainer(cfg)
     trainer_opts = {
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
         "devices": 1 if cfg.general.gpus else None, # test on one device
@@ -22,20 +22,6 @@ def test(cfg, test_loader):
     if cfg.general.log_wandb:
         logger = wandblogger(cfg, cfg.general.log_pth)
         trainer_opts["logger"] = logger
-
-    
-    # if str(cfg.testing.test_epoch).isdigit():
-    #     ckpt_name = f"epoch={cfg.testing.test_epoch}.ckpt"
-    # else:
-    #     ckpt_name = f"best_model.ckpt"
-    # load_path = cfg.general.log_pth / "checkpoints" / ckpt_name
-    # base = MultiMAETrainer.better_load_model_checkpoints(
-    #     load_path,
-    #     cfg=cfg
-    # )
-    
-    # if cfg.model.pretrain_path:
-        # base.better_load_model_checkpoints(cfg.model.pretrain_path, cfg.model.pretrain_input_adapters, cfg.model.pretrain_output_adapters)
 
     if "checkpoint_path" in cfg.testing and cfg.testing.checkpoint_path is not None: 
         load_path = cfg.testing.checkpoint_path
