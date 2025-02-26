@@ -11,5 +11,5 @@ conda activate mbm
 ```
 Install pip packages: 
 ```bash
-python3 -m pip install -r requirements_new.txt
+python3 -m pip install -r requirements.txt
 ```
