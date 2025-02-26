@@ -532,6 +532,7 @@ def instantiate_input_adapters(
     cfg: OmegaConf,
     img_size: Union[int, Tuple[int, int, int]],
     patch_size: Union[int, Tuple[int, int, int]],
+    in_channels: int = 1, 
     input_tasks: List[str] = None,
     embed_dim: int = 768,
     input_has_learnable_embed: bool = False,
@@ -542,7 +543,7 @@ def instantiate_input_adapters(
     input_adapters = []
     for task in input_tasks:
         adapter = PatchedInputAdapter(
-            1,
+            in_channels,
             img_size,
             patch_size,
             embed_dim=embed_dim,
@@ -556,6 +557,7 @@ def instantiate_output_adapters(
     cfg: OmegaConf,
     img_size: Union[int, Tuple[int, int, int]],
     patch_size: Union[int, Tuple[int, int, int]],
+    out_channels: int = 1,
     output_tasks: List[str] = None,
     decoder_embed_dim: int = 256,
     num_seg_classes: int = 3,
@@ -567,6 +569,7 @@ def instantiate_output_adapters(
     decoder_reconstruct_rate: float = 0.6,
     decoder_reconstruct_all_testing: bool = True,
     use_x_attn_block: bool = True,
+    attn_type: str = None,
     seg_output_adapter_type: str = "spatial",
     output_adapter_type: str = "spatial",
     segmenter_patch_div: int = 1, 
@@ -584,6 +587,7 @@ def instantiate_output_adapters(
         'num_learnable_tokens': decoder_num_learnable_tokens, 
         'has_learnable_embed': decoder_has_learnable_embed, 
         'use_x_attn_block': use_x_attn_block, 
+        'attn_type': attn_type,
         'pos_embed_type': pos_embed_type, 
         'reconstruct_rate': decoder_reconstruct_rate,  
         'reconstruct_all_testing': decoder_reconstruct_all_testing, 
@@ -608,13 +612,13 @@ def instantiate_output_adapters(
     
     for task in output_tasks:
         print(task)
-        out_channels = num_seg_classes if task == 'seg' else 1
+        task_out_channels = num_seg_classes if task == 'seg' else out_channels
         adapter_type = seg_output_adapter_type if task == 'seg' else output_adapter_type
         if adapter_type in ADAPTERS: 
             adapter = ADAPTERS[adapter_type]
         else: 
             adapter = getattr(multimae3d_adapters, adapter_type)
-        adapter = adapter(**adapter_opts, out_channels=out_channels)
+        adapter = adapter(**adapter_opts, out_channels=task_out_channels)
         output_adapters.append((task,adapter))
     
     if classifier == 'linear': 

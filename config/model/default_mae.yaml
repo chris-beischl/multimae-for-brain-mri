@@ -1,0 +1,19 @@
+model_params:
+  img_size: [160,176,144]
+  patch_size: 16
+  # Vit-B
+  embed_dim: 768
+  num_heads: 12
+  depth: 12
+  mask_ratio: 0.0 # equal for all modalities
+  use_dirichlet: false
+  decoder_reconstruct_rate: 1.0
+  pos_embed_type: 'perceptron'
+  decoder_depth: 2
+  decoder_num_heads: 8
+  decoder_embed_dim: 512
+  attn_type: 'full'
+  input_tasks: ['images']
+  output_tasks: ['images']
+  in_channels: 4 
+  out_channels: 4

@@ -68,6 +68,7 @@ class DataConfig:
     combined_seg: bool = False
     combined_seg_key: str = "synthseg_coarse"
     combined_seg_shift: int = 60
+    combined_image: bool = False
     
 # @dataclass
 # class SplitConfig:

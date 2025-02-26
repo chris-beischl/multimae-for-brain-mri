@@ -1,0 +1,6 @@
+defaults: 
+  - default_mae.yaml
+  - _self_
+
+model_params:
+  mask_ratio: 0.75 # equal for all modalities

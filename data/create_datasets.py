@@ -382,7 +382,7 @@ def get_datasets(
             func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
         ),
     ]
-    if "baseline" in cfg.general.training_type.name:
+    if "baseline" in cfg.general.training_type.name or cfg.datasets.get('combined_image', False):
         cleanup_transforms = []
 
     # Compose the transforms applied during training and validation 

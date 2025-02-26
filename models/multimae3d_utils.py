@@ -389,7 +389,7 @@ class FullAttention(nn.Module):
         return x
 
 # Copied Block from timm and lightly adjusted
-class CrossAttentionBlock(nn.Module):
+class AttentionBlock(nn.Module):
     def __init__(
         self,
         dim: int,
@@ -404,16 +404,23 @@ class CrossAttentionBlock(nn.Module):
         act_layer: nn.Module = nn.GELU,
         norm_layer: nn.Module = nn.LayerNorm,
         mlp_layer: nn.Module = Mlp,
+        attn_type: str = None,  
     ) -> None:
         super().__init__()
-        print("Init CrossAttentionBlock")
+        print(f"Init AttentionBlock - {attn_type}") 
         # self.norm1 = norm_layer(dim)
         self.query_norm = norm_layer(dim)
         self.context_norm = norm_layer(dim)
         # logger.info(f"{self.query_norm=}, {self.context_norm=}")
 
+        # default to None for backwards compatibility with models that don't specify attn_type
+        attn_type = "cross" if attn_type is None else attn_type
+        ATTN_TYPES = {
+            "cross": CrossAttention,
+            "full": FullAttention,
+        }
         # self.xattn = FullAttention(
-        self.xattn = CrossAttention(
+        self.xattn = ATTN_TYPES[attn_type](
             dim,
             num_heads=num_heads,
             qkv_bias=qkv_bias,

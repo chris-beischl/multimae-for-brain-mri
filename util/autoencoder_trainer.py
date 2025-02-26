@@ -407,25 +407,36 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         sequences = input_tasks.copy()
         sequences += [seq for seq in output_tasks if seq not in sequences]
         num_sequences = len(sequences)
+        only_images = len(output_tasks) == 1 and "images" in output_tasks
 
         # fig, axs = plt.subplots(num_modalities, 2, figsize=(15, num_modalities * 5))
-        fig, axs = plt.subplots(num_sequences, 2, figsize=(15, num_sequences * 5))
+        if only_images: 
+            # create one axis for each input channel
+            fig, axs = plt.subplots(inputs['images'].shape[1], 2, figsize=(15,inputs['images'].shape[1] * 5))
+        else:
+            fig, axs = plt.subplots(num_sequences, 2, figsize=(15, num_sequences * 5))
 
         for i, seq in enumerate(sequences):
             cmap = "tab20b" if seq == "seg" else "viridis"
-            ax = axs[i]
+            ax = axs[i] if num_sequences > 1 else axs
 
             if seq in input_tasks:
                 # print(f"{input_tasks=}")
                 batch_size = inputs[seq].shape[0]
                 input_img = (
-                    inputs[seq][idx % batch_size, 0, ..., inputs[seq].shape[-1] // 2]
+                    inputs[seq][idx % batch_size, ..., inputs[seq].shape[-1] // 2]
                     .cpu()
                     .numpy()
                 )
+                input_img = input_img.squeeze()
                 # print(f"inputs[{seq}].shape: {inputs[seq].shape}")
-                ax[0].imshow(input_img, cmap=cmap)
-                ax[0].set_title(f"input_{seq}")
+                if only_images: 
+                    for j in range(input_img.shape[0]):
+                        ax[j, 0].imshow(input_img[j], cmap=cmap)
+                        ax[j, 0].set_title(f"input_{seq}")
+                else: 
+                    ax[0].imshow(input_img, cmap=cmap)
+                    ax[0].set_title(f"input_{seq}")
 
             if seq in output_tasks:
                 batch_size = outputs[seq].shape[0]
@@ -443,11 +454,21 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
                     .numpy()
                 )
                 recon_img = recon_img.squeeze()
-                ax[1].imshow(recon_img, cmap=cmap)
-                ax[1].set_title(f"reconstructed_{seq}")
-                for x in ax:
-                    x.set_yticklabels([])
-                    x.set_yticks([])
-                    x.set_xticklabels([])
-                    x.set_xticks([])
+                if only_images:
+                    for j in range(recon_img.shape[0]):
+                        ax[j, 1].imshow(recon_img[j], cmap=cmap)
+                        ax[j, 1].set_title(f"reconstructed_{seq}")
+                        for x in ax[j]:
+                            x.set_yticklabels([])
+                            x.set_yticks([])
+                            x.set_xticklabels([])
+                            x.set_xticks([])
+                else:
+                    ax[1].imshow(recon_img, cmap=cmap)
+                    ax[1].set_title(f"reconstructed_{seq}")
+                    for x in ax:
+                        x.set_yticklabels([])
+                        x.set_yticks([])
+                        x.set_xticklabels([])
+                        x.set_xticks([])
         return fig

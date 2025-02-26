@@ -1,0 +1,8 @@
+defaults: 
+  - fullattn_default_multimae.yaml
+  - _self_
+
+model_params:
+  mask_ratio: 0.75 # equal for all modalities
+  use_dirichlet: true
+  dirichlet_alpha: 1.0

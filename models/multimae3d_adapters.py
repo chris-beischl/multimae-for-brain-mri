@@ -23,7 +23,8 @@ from models.multimae3d_utils import (
     build_perceptron_position_embedding,
     interpolate_pos_embed,
     CrossAttention,
-    CrossAttentionBlock,
+    AttentionBlock,
+    FullAttention,
     pop_range, 
 )
 import models.multimae3d_unetr as UNETR
@@ -101,6 +102,7 @@ class SpatialOutputAdapter(nn.Module):
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
         use_x_attn_block: bool = False,
+        attn_type: str = None, 
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
@@ -129,7 +131,11 @@ class SpatialOutputAdapter(nn.Module):
         self.pos_embed_type = pos_embed_type
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
-        self.use_x_attn_block = use_x_attn_block
+        # if attn_type is specified, overwrite use_x_attn_block
+        # this way we retain backwards compatibility while allowing for new features. 
+        # At the moment, attn_type can be "default", "cross" or "full"
+        self.use_x_attn_block = use_x_attn_block if attn_type is None else not(attn_type == "default")
+        self.attn_type = attn_type 
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
@@ -197,7 +203,7 @@ class SpatialOutputAdapter(nn.Module):
                 ]
                 self.blocks = nn.ModuleList(
                     [
-                        CrossAttentionBlock(
+                        AttentionBlock(
                             dim=self.embed_dim,
                             num_heads=self.num_heads,
                             mlp_ratio=self.mlp_ratio,
@@ -206,6 +212,7 @@ class SpatialOutputAdapter(nn.Module):
                             drop_path=dpr[i],
                             act_layer=nn.GELU,  # as MultiMAE
                             norm_layer=self.norm_layer,  # as MultiMAE
+                            attn_type=self.attn_type, 
                         )
                         for i in range(self.depth)
                     ]
@@ -333,8 +340,10 @@ class SpatialOutputAdapter(nn.Module):
         # the query only uses context tokens specific for this task
         # if task is not in the encoder tokens, all query tokens will be masked
         if task_range is not None:
-            # queries, context_tokens = pop_range(context_tokens, task_range)
-            queries = context_tokens[:, task_range[0] : task_range[1]]
+            if self.attn_type == "full": 
+                queries, context_tokens = pop_range(context_tokens, task_range)
+            else:
+                queries = context_tokens[:, task_range[0] : task_range[1]]
             queries = torch.cat([queries, masked_tokens], dim=1)
         else:
             queries = masked_tokens
