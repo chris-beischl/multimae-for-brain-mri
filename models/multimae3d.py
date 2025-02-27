@@ -300,12 +300,10 @@ class MultiMAE3D(torch.nn.Module):
 
             # Use the first num_selected_patches of the shuffled patches for selection
             selected_shuffled_patches = patches_shuffled[:, :num_selected_patches]
-            # selected_perm_idx = perm_idx[:, :num_selected_patches]
             selected_patches[task] = selected_shuffled_patches
 
             # The remaining patches are masked
             masked_shuffled_patches = patches_shuffled[:, num_selected_patches:]
-            # masked_perm_idx = perm_idx[:, num_selected_patches:]
             masked_patches[task] = masked_shuffled_patches
 
             # Tokenize selected patches
@@ -324,7 +322,6 @@ class MultiMAE3D(torch.nn.Module):
                 pos_embed = self.pos_embed
             # repeat pos_emb for each batch element
             batch_pos_embed = pos_embed.repeat(tokens[task].shape[0], 1, 1)
-            # print(f"batch_pos_emb: {batch_pos_emb.shape}")
 
             # Shuffle positional embeddings in the same way as patches and only
             # select the first num_selected_patches
@@ -333,10 +330,6 @@ class MultiMAE3D(torch.nn.Module):
             ]
             selected_pos_embed[task] = batch_pos_embed[:, :num_selected_patches]
             masked_batch_pos_embed = batch_pos_embed[:, num_selected_patches:]
-            # selected_pos_embed[task] = selected_batch_pos_embed
-            # masked_pos_emb[task] = masked_batch_pos_emb
-            # print(f"selected_batch_pos_emb: {selected_batch_pos_emb.shape}")
-            # print(f"masked_batch_pos_emb: {masked_batch_pos_emb.shape}")
 
             tokens[task] = tokens[task] + selected_pos_embed[task]
 
@@ -367,8 +360,6 @@ class MultiMAE3D(torch.nn.Module):
             x = encoder_block(x)
             encoder_tokens.append(x)
             
-        # encoder_tokens = self.encoder(input_tokens)
-
         if only_encode: 
             return encoder_tokens
 
