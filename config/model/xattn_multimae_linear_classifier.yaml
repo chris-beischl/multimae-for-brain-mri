@@ -1,5 +1,5 @@
 defaults: 
-  - xattn_default_multimae.yaml
+  - xattn_multimae_default_multimae.yaml
   - _self_
 
 model_params:

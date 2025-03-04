@@ -12,6 +12,7 @@ from pytorch_lightning.loggers import WandbLogger
 
 from util.autoencoder_trainer import MultiMAETrainer, BaseTrainer
 from util.classification_trainer import MultiMAEClassificationTrainer, ClassificationTrainer
+from util.contrastive_autoencoder_trainer import ContrastiveMultiMAETrainer
 from util.segmentation_trainer import MultiMAESegmentationTrainer
 
 import wandb.util
@@ -57,6 +58,8 @@ import wandb.util
 def init_trainer(cfg): 
     if 'training_type' not in cfg.general or cfg.general.training_type.name == 'autoencoder': 
         return MultiMAETrainer(cfg)
+    elif cfg.general.training_type.name == 'contrastive_autoencoder': 
+        return ContrastiveMultiMAETrainer(cfg)
     elif cfg.general.training_type.name == 'segmentation': 
         return MultiMAESegmentationTrainer(cfg)
     elif cfg.general.training_type.name == 'multilabel_segmentation': 

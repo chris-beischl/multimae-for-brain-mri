@@ -1,5 +1,5 @@
 defaults: 
-  - xattn_linear_classifier.yaml
+  - xattn_multimae_linear_binary_classifier.yaml
   - _self_
 
 model_params:
