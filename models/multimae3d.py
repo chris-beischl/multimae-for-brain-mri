@@ -469,12 +469,13 @@ def create_multimae(
     embed_dim: int,
     mask_ratio: Union[float, Dict[str, float]],
     num_global_tokens: int = 1,
-    pos_embed_type: str = "perceptron",
+    encoder_pos_embed_type: str = "sincos",
     depth: int = 12,
     num_heads: int = 12,
     use_dirichlet: bool = False, 
     dirichlet_alpha: float = 1.0, 
     leave_one_out: bool = False,
+    decoder_pos_embed_type: str = "perceptron",
     # input_has_learnable_embed: bool = False,
     # decoder_depth: int = 3,
     # decoder_num_heads: int = 12,
@@ -494,7 +495,7 @@ def create_multimae(
 ):
     # prepare input adpaters
     input_adapters = instantiate_input_adapters(cfg, **cfg.model.model_params)
-    output_adapters = instantiate_output_adapters(cfg, **cfg.model.model_params)
+    output_adapters = instantiate_output_adapters(cfg, pos_embed_type=decoder_pos_embed_type, **cfg.model.model_params)
     # input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
 
     # if isinstance(mask_ratio, float):
@@ -510,7 +511,7 @@ def create_multimae(
         depth=depth,
         num_heads=num_heads,
         num_global_tokens=num_global_tokens,
-        pos_embed_type=pos_embed_type,
+        pos_embed_type=encoder_pos_embed_type,
         num_drloc_pairs=num_drloc_pairs,
         use_dirichlet=use_dirichlet, 
         dirichlet_alpha=dirichlet_alpha,
