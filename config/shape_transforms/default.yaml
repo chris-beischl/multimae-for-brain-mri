@@ -1,9 +1,20 @@
-CropForegroundd: 
+# CropForegroundd: 
+#   keys: [images, seg, synthseg, synthseg_coarse]
+#   allow_missing_keys: True
+#   source_key: images 
+# ResizeWithPadOrCropd: 
+#   keys: [images, seg, synthseg, synthseg_coarse]
+#   allow_missing_keys: True
+#   spatial_size: ${model.model_params.img_size}
+#   value: 0
+CenterSpatialCropd:
   keys: [images, seg, synthseg, synthseg_coarse]
   allow_missing_keys: True
-  source_key: images 
-ResizeWithPadOrCropd: 
+  roi_size: [160,176,144]
+# RandSpatialCropd:
+RandSpatialCropd:
   keys: [images, seg, synthseg, synthseg_coarse]
   allow_missing_keys: True
-  spatial_size: ${model.model_params.img_size}
-  value: 0
+  roi_size: ${model.model_params.img_size}
+  # num_samples: 1
+  random_center: True

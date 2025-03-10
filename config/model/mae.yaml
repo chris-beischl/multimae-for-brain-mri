@@ -8,7 +8,7 @@ model_params:
   mask_ratio: 0.0 # equal for all modalities
   use_dirichlet: false
   decoder_reconstruct_rate: 1.0
-  pos_embed_type: 'perceptron'
+  encoder_pos_embed_type: 'sincos'
   decoder_depth: 2
   decoder_num_heads: 8
   decoder_embed_dim: 512

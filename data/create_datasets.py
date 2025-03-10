@@ -377,7 +377,7 @@ def get_datasets(
         transforms.SplitDimd(
             keys="images", output_postfixes=modalities, dim=0, update_meta=True
         ),
-        transforms.DeleteItemsd(keys=["images", "images_meta_dict"]),
+        transforms.DeleteItemsd(keys=["images",]),# "images_meta_dict"]),
         transforms.Lambda(
             func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
         ),

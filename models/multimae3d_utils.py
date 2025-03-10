@@ -142,9 +142,47 @@ def build_3d_sincos_position_embedding(grid_size, embed_dim, temperature=10000.0
     #     pos_embed = nn.Parameter(torch.cat([pe_token, pos_emb], dim=1))
     # else:
     #     pos_embed = nn.Parameter(pos_emb)
-    pos_embed = nn.Parameter(pos_emb)
-    pos_embed.requires_grad = False
-    return pos_embed
+    pos_emb = nn.Parameter(pos_emb)
+    pos_emb.requires_grad = False
+    return pos_emb
+
+def build_3d_sincos_position_embedding_as_grid(grid_size, embed_dim, temperature=10000.0):
+    grid_size = to_3tuple(grid_size)
+    assert embed_dim % 6 == 0, "Embedding dimension must be divisible by 6"
+
+    H, W, D = grid_size
+    pos_dim = embed_dim // 6  # Each axis gets (embed_dim / 6) channels
+
+    # Create normalized grid indices
+    grid_h = torch.arange(H, dtype=torch.float32).view(H, 1, 1, 1)
+    grid_w = torch.arange(W, dtype=torch.float32).view(1, W, 1, 1)
+    grid_d = torch.arange(D, dtype=torch.float32).view(1, 1, D, 1)
+
+    # Compute frequency scaling factors
+    omega = 1.0 / (temperature ** (torch.arange(pos_dim, dtype=torch.float32) / pos_dim))  # (pos_dim,)
+
+    # Compute sinusoidal encodings for each axis
+    sin_h, cos_h = torch.sin(grid_h * omega), torch.cos(grid_h * omega)  # (H, 1, 1, pos_dim)
+    sin_w, cos_w = torch.sin(grid_w * omega), torch.cos(grid_w * omega)  # (1, W, 1, pos_dim)
+    sin_d, cos_d = torch.sin(grid_d * omega), torch.cos(grid_d * omega)  # (1, 1, D, pos_dim)
+
+    # Expand dimensions to match (H, W, D, pos_dim)
+    sin_h = sin_h.expand(H, W, D, pos_dim)
+    cos_h = cos_h.expand(H, W, D, pos_dim)
+    sin_w = sin_w.expand(H, W, D, pos_dim)
+    cos_w = cos_w.expand(H, W, D, pos_dim)
+    sin_d = sin_d.expand(H, W, D, pos_dim)
+    cos_d = cos_d.expand(H, W, D, pos_dim)
+
+    # Concatenate along the last dimension (embedding channels)
+    pos_emb = torch.cat([sin_h, cos_h, sin_w, cos_w, sin_d, cos_d], dim=-1)  # (H, W, D, embed_dim)
+
+    # Reorder to (1, embed_dim, H, W, D) for Transformer compatibility
+    pos_emb = pos_emb.permute(3, 0, 1, 2)  # (1, embed_dim, H, W, D)
+    pos_emb = nn.Parameter(pos_emb)
+    pos_emb.requires_grad = False
+
+    return pos_emb
 
 
 def build_perceptron_position_embedding(num_patches, embed_dim):
@@ -182,6 +220,24 @@ def interpolate_pos_embed(
     pos_embed = pos_embed.permute(0, 2, 3, 4, 1)
     pos_embed = rearrange(pos_embed, "c nx ny nz z -> c (nx ny nz) z")
     return pos_embed
+
+def get_cropped_pos_embed(pos_embed, crop_start_coords, crop_end_coords):
+    B = crop_start_coords.shape[0]
+    C, H, W, D = pos_embed.shape # (C, H, W, D)
+
+    cropped_embeds = []
+    for i in range(B):
+        start_h, start_w, start_d = crop_start_coords[i]
+        end_h, end_w, end_d = crop_end_coords[i]
+        # Crop the positional embedding
+        pos_embed_crop = pos_embed[:, start_h:end_h, start_w:end_w, start_d:end_d]  # (C, H_crop, W_crop, D_crop)
+
+        # Flatten spatial dimensions while preserving order
+        pos_embed_flat = pos_embed_crop.flatten(1).T # (H_crop*W_crop*D_crop, C)
+
+        cropped_embeds.append(pos_embed_flat)
+
+    return torch.stack(cropped_embeds, dim=0) # (B, H_crop*W_crop*D_crop, C)
 
 
 def remove_range(x: torch.Tensor, r: Tuple[int, int], dim: int = 1) -> torch.Tensor:

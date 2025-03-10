@@ -23,7 +23,9 @@ from models.multimae3d_utils import (
     unshuffle_patches,
     build_3d_sincos_position_embedding,
     build_perceptron_position_embedding,
+    build_3d_sincos_position_embedding_as_grid,
     interpolate_pos_embed,
+    get_cropped_pos_embed,
     DRLoc,
     generate_dirichlet_masked,
     sample_random_key,
@@ -51,6 +53,7 @@ class MultiMAE3D(torch.nn.Module):
         input_adapters: Dict[str, nn.Module],
         output_adapters: Dict[str, nn.Module],
         mask_ratio: Dict[str, float],  # TODO: change to Dirichlet distribution
+        global_img_size: Union[int, Tuple[int, int, int]] = (240, 240, 160),
         img_size: Union[int, Tuple[int, int, int]] = (224, 224, 160),
         patch_size: Union[int, Tuple[int, int, int]] = (16, 16, 16),
         num_global_tokens: int = 1,
@@ -140,6 +143,7 @@ class MultiMAE3D(torch.nn.Module):
 
         # =====================================================================
         # init positional_embeddings
+        self.global_grid_size = self.patchified_dim
         if self.pos_embed_type == "perceptron":
             self.pos_embed = build_perceptron_position_embedding(
                 num_patches=self.num_patches, embed_dim=self.embed_dim
@@ -147,6 +151,14 @@ class MultiMAE3D(torch.nn.Module):
         elif pos_embed_type == "sincos":
             self.pos_embed = build_3d_sincos_position_embedding(
                 grid_size=self.patchified_dim, embed_dim=embed_dim
+            )
+        elif pos_embed_type == "global_sincos":
+            ## compute pos_embed based on a larger "global" grid
+            ## any image smaller will be indexed according to position in the global grid
+            ## should have same voxel spacing!! - otherwise interpolate
+            self.global_grid_size = calc_patchified_dim(global_img_size, patch_size)
+            self.pos_embed = build_3d_sincos_position_embedding_as_grid(
+                grid_size=self.global_grid_size, embed_dim=embed_dim
             )
         else:
             raise NotImplementedError(
@@ -314,14 +326,25 @@ class MultiMAE3D(torch.nn.Module):
             # check if image has same shape as default. If not interpolte positional embeddings
             input_img_size = x[task].shape[2:]
             input_patchified_dim = calc_patchified_dim(input_img_size, self.patch_size)
-            if input_patchified_dim != self.patchified_dim:
-                pos_embed = interpolate_pos_embed(
-                    self.pos_embed, self.patchified_dim, input_patchified_dim
-                )
+            if input_patchified_dim != self.global_grid_size:
+                if self.pos_embed_type == "global_sincos": # global_grid is larger than self.patchified_dim
+                    crop_start_patchified = torch.stack([x["crop_start"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
+                    crop_end_patchified = torch.stack([x["crop_end"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
+                    batch_pos_embed = get_cropped_pos_embed(self.pos_embed, crop_start_patchified, crop_end_patchified)
+                    patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
+                else: 
+                    pos_embed = interpolate_pos_embed(
+                        self.pos_embed, self.global_grid_size, input_patchified_dim
+                    )
+                    batch_pos_embed = pos_embed.repeat(tokens[task].shape[0], 1, 1)
+                    patchified_dim = input_patchified_dim
             else:
                 pos_embed = self.pos_embed
+                batch_pos_embed = pos_embed.repeat(tokens[task].shape[0], 1, 1)
+                patchified_dim = None
+
             # repeat pos_emb for each batch element
-            batch_pos_embed = pos_embed.repeat(tokens[task].shape[0], 1, 1)
+            
 
             # Shuffle positional embeddings in the same way as patches and only
             # select the first num_selected_patches
@@ -377,11 +400,11 @@ class MultiMAE3D(torch.nn.Module):
         #     encoder_global_tokens = encoder_tokens[-1][:, : self.num_global_tokens]
 
         # Output adapters
-        patchified_dim = (
-            None
-            if input_patchified_dim == self.patchified_dim
-            else input_patchified_dim
-        )
+        # patchified_dim = (
+        #     None
+        #     if input_patchified_dim == self.patchified_dim
+        #     else input_patchified_dim
+        # )
         for task, output_adapter in self.output_adapters.items():
             # num_masked_tokens = masked_patches[task].shape[1]
             task_range = task_ranges[task] if task in task_ranges else None
