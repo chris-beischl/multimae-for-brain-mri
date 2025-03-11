@@ -49,6 +49,7 @@ class TransformConfig:
     test: dict[str, Any] = field(default_factory=dict)
     norm: dict[str, Any] = field(default_factory=dict)
     shape: dict[str, Any] = field(default_factory=dict)
+    sliding_window: dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class DataConfig:

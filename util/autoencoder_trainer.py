@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Union, Dict
 from random import randint
 from einops import rearrange
+from monai.inferers import sliding_window_inference
 from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
 
 # from torchmetrics.segmentation import MeanIoU
@@ -15,6 +16,7 @@ from torchmetrics.segmentation import DiceScore
 
 from data.transforms import MultiLabelsToBraTSClasses
 from util.trainer_base import BaseTrainer, MultiMAEBaseTrainer
+from util.sw_inferer import MultiMAESlidingWindowInferer
 from models import (
     create_multimae,
     unshuffle_patches,
@@ -131,6 +133,14 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         self._get_metrics()
         self.save_hyperparameters(cfg, ignore="model")
         self.label_remapper = MultiLabelsToBraTSClasses()
+        self.test_forward = lambda x: self.model(x, return_as_image=True, return_as_dict=True)
+        if cfg.transforms.sliding_window:
+            self.inferer = self.register_module(MultiMAESlidingWindowInferer(**cfg.transforms.sliding_window)) # register as module so that lightning transfers to cuda later
+            self.infere = lambda x: self.inferer(x, self.test_forward) 
+        else:
+            self.infere = self.test_forward
+        
+                
 
     def _get_metrics(self):
 
@@ -267,9 +277,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         # return self.on_validation_epoch_start()
 
     def validation_step(self, batch: dict, batch_idx: int) -> dict:
-        outputs = self.model(
-            batch, return_as_image=True, return_as_dict=True
-        )  # val metrics are calculated in image space
+        outputs = self.infere(batch) # val metrics are calculated in image space
         # reconstructed = outputs[-1]
         reconstructed = outputs["reconstructed_patches"]
 
@@ -348,9 +356,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
                     self.logger.log_image(key="reconstructions", images=[fig])
 
     def test_step(self, batch: dict, batch_idx: int) -> dict:
-        outputs = self.model(
-            batch, return_as_image=True, return_as_dict=True
-        )  # calculate val metrics in image space
+        outputs = self.infere(batch)  # calculate val metrics in image space
         reconstructed = outputs["reconstructed_patches"]
         # reconstructed = outputs[-1]
 
