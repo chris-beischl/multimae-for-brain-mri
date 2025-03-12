@@ -134,7 +134,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         self.save_hyperparameters(cfg, ignore="model")
         self.label_remapper = MultiLabelsToBraTSClasses()
         self.test_forward = lambda x: self.model(x, return_as_image=True, return_as_dict=True)
-        if cfg.transforms.sliding_window:
+        if "sliding_window" in cfg.transforms and cfg.transforms.sliding_window:
             self.inferer = self.register_module(MultiMAESlidingWindowInferer(**cfg.transforms.sliding_window)) # register as module so that lightning transfers to cuda later
             self.infere = lambda x: self.inferer(x, self.test_forward) 
         else:

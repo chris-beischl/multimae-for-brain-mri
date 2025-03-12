@@ -492,13 +492,12 @@ def create_multimae(
     embed_dim: int,
     mask_ratio: Union[float, Dict[str, float]],
     num_global_tokens: int = 1,
-    encoder_pos_embed_type: str = "sincos",
+    pos_embed_type: str = "sincos",
     depth: int = 12,
     num_heads: int = 12,
     use_dirichlet: bool = False, 
     dirichlet_alpha: float = 1.0, 
     leave_one_out: bool = False,
-    decoder_pos_embed_type: str = "perceptron",
     # input_has_learnable_embed: bool = False,
     # decoder_depth: int = 3,
     # decoder_num_heads: int = 12,
@@ -516,9 +515,12 @@ def create_multimae(
     # seg_output_adapter_type: str = "spatial",
     **kwargs,
 ):
+    
+    encoder_pos_embed_type = cfg.model.model_params.get("encoder_pos_embed_type", pos_embed_type)
+    
     # prepare input adpaters
     input_adapters = instantiate_input_adapters(cfg, **cfg.model.model_params)
-    output_adapters = instantiate_output_adapters(cfg, pos_embed_type=decoder_pos_embed_type, **cfg.model.model_params)
+    output_adapters = instantiate_output_adapters(cfg, **cfg.model.model_params)
     # input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
 
     # if isinstance(mask_ratio, float):
@@ -576,7 +578,8 @@ def instantiate_output_adapters(
     output_tasks: List[str] = None,
     decoder_embed_dim: int = 256,
     num_seg_classes: int = 3,
-    pos_embed_type: str = "perceptron",
+    pos_embed_type: str = "perceptron", 
+    decoder_pos_embed_type: str = None,
     decoder_depth: int = 3,
     decoeder_num_heads: int = 4,
     decoder_num_learnable_tokens: bool = 0,
@@ -603,7 +606,7 @@ def instantiate_output_adapters(
         'has_learnable_embed': decoder_has_learnable_embed, 
         'use_x_attn_block': use_x_attn_block, 
         'attn_type': attn_type,
-        'pos_embed_type': pos_embed_type, 
+        'pos_embed_type': decoder_pos_embed_type if decoder_pos_embed_type is not None else pos_embed_type, 
         'reconstruct_rate': decoder_reconstruct_rate,  
         'reconstruct_all_testing': decoder_reconstruct_all_testing, 
         'segmenter_patch_div': segmenter_patch_div, 
