@@ -1,0 +1,8 @@
+CropForegroundd: 
+  keys: [images, seg, synthseg, synthseg_coarse]
+  allow_missing_keys: True
+  source_key: images 
+RandSpatialCropd: 
+  keys: [images, seg, synthseg, synthseg_coarse] 
+  allow_missing_keys: True
+  roi_size: ${model.model_params.img_size} 

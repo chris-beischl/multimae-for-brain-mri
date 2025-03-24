@@ -258,15 +258,68 @@ class MultiLabelsToBraTSClasses(Transform):
         single_channel[torch_logical_and(~(outputs[:,self.label_offset+0] == 1), outputs[:,self.label_offset+1] == 1)] = self.label_offset+2
 
         return single_channel
-    
+
+class AddCropPositiond(MapTransform):
+    def __init__(self, keys, original_size, target_size, allow_missing_keys = False):
+        super().__init__(keys, allow_missing_keys)
+        original_size = Tensor(original_size)
+        target_size = Tensor(target_size)
+        self.keys = keys 
+        self.original_size = original_size
+        self.target_size = target_size
+        self.delta_size = target_size - original_size
+        
+        self.crop_start = self.delta_size // 2
+        self.crop_end = self.crop_start + original_size
+        
+    def __call__(self, data):
+        for key in self.keys: 
+            if key in data: 
+                if f"{key}_crop_start" in data:
+                    print("already in data")
+                data[f"{key}_crop_start"] = self.crop_start
+                data[f"{key}_crop_end"] = self.crop_end
+            else: 
+                if not self.allow_missing_keys: 
+                    raise KeyError
+        return data
+
+class CropForegroundd(CropForegroundd): 
+    def __call__(self, data, lazy: bool | None = None): 
+        d = dict(data)
+        self.cropper: CropForeground
+        box_start, box_end = self.cropper.compute_bounding_box(img=d[self.source_key])
+        if self.start_coord_key is not None:
+            d[self.start_coord_key] = box_start  # type: ignore
+        if self.end_coord_key is not None:
+            d[self.end_coord_key] = box_end  # type: ignore
+
+        lazy_ = self.lazy if lazy is None else lazy
+        for key, m in self.key_iterator(d, self.mode):
+            d[key] = self.cropper.crop_pad(img=d[key], box_start=box_start, box_end=box_end, mode=m, lazy=lazy_)
+            if f"{key}_crop_start" in data: # if we stack random cropping after a center or foreground crop, we need to adjust the crop_start and crop_end
+                prev_crop_start = data[f"{key}_crop_start"] 
+                data[f"{key}_crop_end"] = prev_crop_start + Tensor(box_end)
+                data[f"{key}_crop_start"] = prev_crop_start + Tensor(box_start)
+            else:
+                d[f"{key}_crop_start"] = Tensor(box_start)
+                d[f"{key}_crop_end"] = Tensor(box_end)
+        return d
 
 class CenterSpatialCropd(CenterSpatialCropd):
     def __call__(self, data, lazy: bool | None = None):
         # iterate, maybe different keys have different centres and thus different start/end coords
         for key in self.key_iterator(data):
             slices = self.cropper.compute_slices(data[key].shape[1:])
-            data[f"{key}_crop_start"] = Tensor([s.start for s in slices])
-            data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
+            if f"{key}_crop_start" in data: # if we stack random cropping after a center or foreground crop, we need to adjust the crop_start and crop_end
+                prev_crop_start = data[f"{key}_crop_start"] 
+                data[f"{key}_crop_end"] = prev_crop_start + Tensor([s.stop for s in slices])
+                data[f"{key}_crop_start"] = prev_crop_start + Tensor([s.start for s in slices])
+            else:
+                data[f"{key}_crop_start"] = Tensor([s.start for s in slices])
+                data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
+            # print(data[f"{key}_crop_start"])
+            # print(data[f"{key}_crop_end"])
         data = super().__call__(data, lazy=lazy)
         return data
 
@@ -275,8 +328,36 @@ class ResizeWithPadOrCropd(ResizeWithPadOrCropd):
         # iterate, maybe different keys have different centres and thus different start/end coords
         for key in self.key_iterator(data):
             slices = self.padder.cropper.compute_slices(data[key].shape[1:])
-            data[f"{key}_crop_start"] = Tensor([s.start for s in slices])
-            data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
+            
+            if f"{key}_crop_start" in data: # if we stack random cropping after a center or foreground crop, we need to adjust the crop_start and crop_end
+                slice_start = Tensor([s.start for s in slices]) 
+                slice_stop = Tensor([s.stop for s in slices]) 
+                slice_size = slice_stop - slice_start
+                # print(f"{slice_size=}"
+                
+                crop_size = data[f"{key}_crop_end"] - data[f"{key}_crop_start"]
+                # print(f"{crop_size=}")
+                
+                delta_size = slice_size - crop_size
+                # print(f"{delta_size=}")
+                
+                start_change = delta_size // 2 
+                stop_change = delta_size - (delta_size // 2)
+                
+                # print(f"{start_change=}, {stop_change=}")
+                
+                new_start = data[f"{key}_crop_start"] - start_change
+                # new_stop = data[f"{key}_crop_end"] + stop_change
+                new_stop = new_start + slice_size
+                # print(f"{new_start=}, {new_stop=}")
+                
+                data[f"{key}_crop_end"] = new_stop
+                data[f"{key}_crop_start"] = new_start
+                # data[f"{key}_crop_end"] = data[f"{key}_crop_start"] + Tensor([s.stop for s in slices])
+                # data[f"{key}_crop_start"] += Tensor([s.start for s in slices])
+            else:
+                data[f"{key}_crop_start"] = Tensor([s.start for s in slices])
+                data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
         data = super().__call__(data, lazy=lazy)
         return data
     
@@ -289,11 +370,15 @@ class RandSpatialCropd(RandSpatialCropd):
         crop_start = Tensor([s.start for s in slices])
         crop_end = Tensor([s.stop for s in slices])
         for key in self.key_iterator(data):
-            if f"{key}_crop_start" in data: # if we stack random cropping after a center or foreground crop, we need to adjust the crop_start and crop_end
-                data[f"{key}_crop_end"] = data[f"{key}_crop_start"] + crop_end
-                data[f"{key}_crop_start"] += crop_start
+            if f"{key}_crop_start" in data: # if we stack random cropping after a center or foreground crop, we need to adjust the crop_start and crop_end 
+                prev_crop_start = data[f"{key}_crop_start"]
+                # print(f"{prev_crop_start=}")
+                data[f"{key}_crop_end"] = prev_crop_start + crop_end
+                data[f"{key}_crop_start"] = prev_crop_start + crop_start
             else:
-                data[f"{key}_crop_start"] = Tensor([s.start for s in slices])
-                data[f"{key}_crop_start"] = Tensor([s.stop for s in slices])
+                data[f"{key}_crop_start"] = crop_start
+                data[f"{key}_crop_end"] = crop_end
+            # print(data[f"{key}_crop_start"])
+            # print(data[f"{key}_crop_end"])
         return data
         

@@ -28,7 +28,9 @@ share/python-wheels/
 MANIFEST
 
 logs/
+logs
 checkpoints/
+checkpoints
 outputs/
 config/*.yaml
 .hydra/

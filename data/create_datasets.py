@@ -277,14 +277,14 @@ def get_datasets(
 
     # if no normalization is given, default to NormalizeIntensityd
     # Unsure if this is a good idea! 
-    if not norm_transform_list:
-        print(f"norm_transformation: defaulting to NormalizeIntensityd")
-        norm_transform_list = [
-            transforms.NormalizeIntensityd(
-                keys="images", channel_wise=True, nonzero=True
-            )
-        ]
-    print(f"norm_transform_list: {norm_transform_list}")
+    # if not norm_transform_list:
+    #     print(f"norm_transformation: defaulting to NormalizeIntensityd")
+    #     norm_transform_list = [
+    #         transforms.NormalizeIntensityd(
+    #             keys="images", channel_wise=True, nonzero=True
+    #         )
+    #     ]
+    # print(f"norm_transform_list: {norm_transform_list}")
 
     # Define transforms
     # keys = ["images", "seg"] if "seg" in cfg.datasets.sequences_to_use else ["images"]

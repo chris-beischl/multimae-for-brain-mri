@@ -292,7 +292,7 @@ class MultiMAE3D(torch.nn.Module):
                 patches_shuffled, perm_idx = shuffle_patches(patches, self.patch_size)
 
             perm_indices[task] = perm_idx
-
+            
             # Compute number of selected (kept) patches
             batch_size = patches.shape[0]
             num_patches = patches.shape[1]
@@ -336,11 +336,11 @@ class MultiMAE3D(torch.nn.Module):
                     pos_embed = interpolate_pos_embed(
                         self.pos_embed, self.global_grid_size, input_patchified_dim
                     )
-                    batch_pos_embed = pos_embed.repeat(tokens[task].shape[0], 1, 1)
+                    batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
                     patchified_dim = input_patchified_dim
             else:
                 pos_embed = self.pos_embed
-                batch_pos_embed = pos_embed.repeat(tokens[task].shape[0], 1, 1)
+                batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
                 patchified_dim = None
 
             # repeat pos_emb for each batch element

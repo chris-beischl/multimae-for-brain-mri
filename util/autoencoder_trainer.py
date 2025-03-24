@@ -420,7 +420,7 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
             # create one axis for each input channel
             fig, axs = plt.subplots(inputs['images'].shape[1], 2, figsize=(15,inputs['images'].shape[1] * 5))
         else:
-            fig, axs = plt.subplots(num_sequences, 2, figsize=(15, num_sequences * 5))
+            fig, axs = plt.subplots(num_sequences, 2, figsize=(10, num_sequences * 5))
 
         for i, seq in enumerate(sequences):
             cmap = "tab20b" if seq == "seg" else "viridis"
@@ -438,10 +438,12 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
                 # print(f"inputs[{seq}].shape: {inputs[seq].shape}")
                 if only_images: 
                     for j in range(input_img.shape[0]):
-                        ax[j, 0].imshow(input_img[j], cmap=cmap)
+                        # ax[j, 0].imshow(input_img[j], cmap=cmap)
+                        ax[j, 0].imshow(input_img[j], cmap=cmap, vmin=-1, vmax=1)
                         ax[j, 0].set_title(f"input_{seq}")
                 else: 
-                    ax[0].imshow(input_img, cmap=cmap)
+                    # ax[0].imshow(input_img, cmap=cmap)
+                    ax[0].imshow(input_img, cmap=cmap, vmin=-1, vmax=1)
                     ax[0].set_title(f"input_{seq}")
 
             if seq in output_tasks:
@@ -462,7 +464,8 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
                 recon_img = recon_img.squeeze()
                 if only_images:
                     for j in range(recon_img.shape[0]):
-                        ax[j, 1].imshow(recon_img[j], cmap=cmap)
+                        # ax[j, 1].imshow(recon_img[j], cmap=cmap)
+                        ax[j, 1].imshow(recon_img[j], cmap=cmap, vmin=-1, vmax=1)
                         ax[j, 1].set_title(f"reconstructed_{seq}")
                         for x in ax[j]:
                             x.set_yticklabels([])
@@ -470,7 +473,8 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
                             x.set_xticklabels([])
                             x.set_xticks([])
                 else:
-                    ax[1].imshow(recon_img, cmap=cmap)
+                    # ax[1].imshow(recon_img, cmap=cmap)
+                    ax[1].imshow(recon_img, cmap=cmap, vmin=-1, vmax=1)
                     ax[1].set_title(f"reconstructed_{seq}")
                     for x in ax:
                         x.set_yticklabels([])

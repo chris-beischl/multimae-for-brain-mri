@@ -2,13 +2,12 @@ import hydra
 from omegaconf import OmegaConf
 import os
 from pathlib import Path
-from typing import List, Union
+from typing import List, Union, Literal
 import matplotlib.pyplot as plt
 from tqdm import tqdm
 
 import torch
-import numpy as np
-from typing import Literal
+import numpy as npd
 import json
 
 from util import init_experiment, MultiMAETrainer
@@ -131,3 +130,80 @@ def convert_paths_file(path, to: Literal["workstation", "cluster"] = "workstatio
    
     with open(target_path, 'w') as f: 
         json.dump(new_paths, )
+    
+def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertical", "horizontal"] = "horizontal", input_tasks: List[str] = None, output_tasks: List[str] = None, slice: int = None): 
+    has_batch = batch is not None
+    has_pred = pred is not None
+    
+    if not has_batch and not has_pred:
+        raise ValueError("Either batch or pred must be provided") 
+    
+    if has_batch: 
+        if input_tasks is None:
+            input_tasks = ['t1', 't1c', 't2', 'fla', 'seg'] 
+            input_tasks = [t for t in input_tasks if t in batch.keys()]
+    else: 
+        input_tasks = []
+    
+    if has_pred:
+        if output_tasks is None: 
+            output_tasks = ['t1', 't1c', 't2', 'fla', 'seg']
+            output_tasks = [t for t in output_tasks if t in pred['reconstructed_patches'].keys()] 
+        input_tasks = ['t1', 't1c', 't2', 'fla', 'seg'] 
+        input_tasks = [t for t in input_tasks if t in pred['selected_patches'].keys()] 
+    else :
+        output_tasks = []
+    
+    all_tasks = input_tasks + [t for t in output_tasks if t not in input_tasks]
+    
+    n_images_per_task = 2 * has_pred + 1 * has_batch
+    
+    if mode == "horizontal":
+        x_elem = len(all_tasks)
+        y_elem = n_images_per_task
+    elif mode == "vertical":
+        x_elem = n_images_per_task
+        y_elem = len(all_tasks)
+    else:
+        raise ValueError(f"Unknown mode: {mode}")
+   
+    if has_batch: 
+        n_slices = batch[input_tasks[0]].shape[-1]
+    else: 
+        n_slices = pred['selected_patches'][output_tasks[0]].shape[-1]
+    
+    slice = n_slices // 2 if slice is None else slice % n_slices
+    
+    fig, axs = plt.subplots(y_elem, x_elem, figsize=(5 * x_elem, 5 * y_elem))
+   
+    for i, task in enumerate(all_tasks):
+        if task in input_tasks:
+            if has_batch: 
+                if n_images_per_task > 1: 
+                    ax = axs[i, 0] if mode == 'vertical' else axs[0, i]
+                else: 
+                    ax = axs[i]
+                img = batch[task][sample_idx]
+                img_slice = img[0, ..., slice].detach().cpu().numpy()
+                ax.set_ylabel(task)
+                ax.imshow(img_slice, cmap="viridis")
+                ax.set_title(f"{task} input")
+
+            if has_pred: 
+                ax = axs[i, 1 * has_batch] if mode == 'vertical' else axs[1 * has_batch, i]
+                img = pred['selected_patches'][task][sample_idx]
+                img_slice = img[0, ..., slice].detach().cpu().numpy()
+                ax.set_ylabel(task)
+                ax.imshow(img_slice, cmap="viridis")
+                ax.set_title(f"{task} selected patches")
+        
+        if task in output_tasks:
+            ax = axs[i, 1 + 1 * has_batch] if mode == 'vertical' else axs[1 + 1 * has_batch, i]
+            img = pred['reconstructed_patches'][task][sample_idx]
+            img_slice = img[0, ..., slice].detach().cpu().numpy()
+            ax.set_ylabel(task)
+            ax.imshow(img_slice, cmap="viridis")
+            ax.set_title(f"{task} reconstruction")
+    
+    plt.tight_layout()
+    return fig

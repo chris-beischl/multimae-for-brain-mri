@@ -1,4 +1,5 @@
 import torch
+
 # from torch import nn
 from typing import overload
 from monai.inferers import SlidingWindowSplitter, Merger, AvgMerger
@@ -7,57 +8,159 @@ import data.transforms as transforms
 
 
 class SlidingWindowInferer(torch.nn.Module):
-    def __init__(self, patch_size, overlap=0.0, offset=0, filter_fn=None, pad_mode='constant', pad_value=0, device=None, *args, **kwargs):
+    def __init__(
+        self,
+        patch_size,
+        overlap=0.0,
+        offset=0,
+        filter_fn=None,
+        pad_mode="constant",
+        pad_value=0,
+        device=None,
+        *args,
+        **kwargs
+    ):
         super().__init__()
-        self.splitter = SlidingWindowSplitter(patch_size, overlap, offset,filter_fn=filter_fn, pad_mode=pad_mode, pad_value=pad_value, device=device)
+        self.splitter = SlidingWindowSplitter(
+            patch_size,
+            overlap,
+            offset,
+            filter_fn=filter_fn,
+            pad_mode=pad_mode,
+            pad_value=pad_value,
+            device=device,
+        )
         # if overlap == 0:
         #     self.merger = Merger()
         # else:
         #     self.merger = AvgMerger()
 
     # @overload
-    def to(self,device):
+    def to(self, device):
         self.splitter.device = device
-
 
     def forward(self, batch, predictor):
         for x, loc in self.splitter(batch["images"]):
             y = predictor(x)
             # y = self.merger(y, loc)
 
-    
 
-        
-
-class MultiMAESlidingWindowInferer(SlidingWindowInferer): 
-    def __init__(self, seg_type, tasks, patch_size, overlap=0.0, offset=0, filter_fn=None, pad_mode='constant', pad_value=0, device=None, *args, **kwargs):
-        super().__init__(patch_size=patch_size, overlap=overlap, offset=offset, filter_fn=filter_fn, pad_mode=pad_mode, pad_value=pad_value, device=device)
+class MultiMAESlidingWindowInferer(SlidingWindowInferer):
+    def __init__(
+        self,
+        seg_type,
+        tasks,
+        patch_size,
+        overlap=0.0,
+        offset=0,
+        filter_fn=None,
+        pad_mode="constant",
+        pad_value=0,
+        device=None,
+        *args,
+        **kwargs
+    ):
+        super().__init__(
+            patch_size=patch_size,
+            overlap=overlap,
+            offset=offset,
+            filter_fn=filter_fn,
+            pad_mode=pad_mode,
+            pad_value=pad_value,
+            device=device,
+        )
         self.tasks = tasks
         self.seg_type = seg_type
+        self.patch_size = patch_size
+        self.device = device
 
-        self.split_imgs = transforms.Compose([
-            transforms.SplitDimd(
-                keys="images", output_postfixes=tasks, dim=1, update_meta=True
-            ),
-            transforms.DeleteItemsd(keys=["images",]),# "images_meta_dict"]),
-            transforms.Lambda(
-                func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
-            ),
-        ])
-    
-    
+        self.split_imgs = transforms.Compose(
+            [
+                transforms.SplitDimd(
+                    keys="images", output_postfixes=tasks, dim=1, update_meta=True
+                ),
+                transforms.DeleteItemsd(
+                    keys=[
+                        "images",
+                    ]
+                ),  # "images_meta_dict"]),
+                transforms.Lambda(
+                    func=lambda data: {
+                        k.replace("images_", ""): v for k, v in data.items()
+                    }
+                ),
+            ]
+        )
+
     def forward(self, batch, predictor):
         # need to merge everything because splitter can work on one image at a time
         img = batch["images"]
+
         if "self.seg_type" in batch:
             seg = batch[self.seg_type]
             img = torch.cat([img, seg], dim=1)
+
+        merged_shape = (img.shape[0], 1) + img.shape[-3:]
+
         outputs = []
+        locations = []
         for x, loc in self.splitter(img):
-            split_batch = {"images": x, "crop_start": None, "crop_end": None} ## TODO add crop_start and crop_end
+            if isinstance(self.patch_size, int):
+                crop_end = tuple([d + self.patch_size for d in list(loc)])
+            else:
+                crop_end = tuple([d + p for d, p in zip(list(loc), self.patch_size)])
+            # loc = torch.tensor(loc)[None, :].repeat(img.shape[0], 1)
+            # crop_end = torch.tensor(crop_end)[None, :].repeat(img.shape[0], 1)
+            images_crop_start = torch.tensor(loc)[None, :].repeat(img.shape[0], 1).float().to(self.device)
+            images_crop_end = torch.tensor(crop_end)[None, :].repeat(img.shape[0], 1).float().to(self.device) 
+            if 'images_crop_start' in batch: 
+                # print(f"has images_crop_start")
+                images_crop_start += batch['images_crop_start']
+                images_crop_end += batch['images_crop_start']
+                # print(images_crop_start)
+                # print(images_crop_end)
+                # print()
+            split_batch = {
+                "images": x,
+                "crop_start": images_crop_start,
+                "crop_end": images_crop_end,
+            }
             split_batch = self.split_imgs(split_batch)
-            outputs.append(predictor(split_batch))
+            outputs.append(
+                predictor.forward(
+                    split_batch, return_as_image=True, return_as_dict=True
+                )
+            )
+            locations.append(loc)
 
         # TODO: implement merging
-
-        return outputs
+        reconstructed_patches = {}
+        selected_patches = {}
+        for task in self.tasks:
+            recon_merger = AvgMerger(
+                merged_shape=merged_shape,
+                cropped_shape=merged_shape,
+                device=self.device,
+            )
+            sel_merger = AvgMerger(
+                merged_shape=merged_shape,
+                cropped_shape=merged_shape,
+                device=self.device,
+            )
+            for idx, output in enumerate(outputs):
+                # print(output['selected_patches'].keys())
+                location = locations[idx]
+                recon_values = output["reconstructed_patches"][task]
+                sel_values = output["selected_patches"][task]
+                recon_merger.aggregate(recon_values, location)
+                sel_merger.aggregate(sel_values, location)
+            recon_merger.finalize()
+            sel_merger.finalize()
+            merged_task = recon_merger.get_values()
+            sel_task = sel_merger.get_values()
+            reconstructed_patches[task] = merged_task
+            selected_patches[task] = sel_task
+        return {
+            "reconstructed_patches": reconstructed_patches,
+            "selected_patches": selected_patches,
+        }
