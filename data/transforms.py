@@ -16,6 +16,7 @@ from typing import List, Union
 from monai.data import MetaTensor
 from monai.config import KeysCollection
 from monai.transforms import *
+from copy import deepcopy
 
 class CropToMask(MapTransform):
     """
@@ -281,7 +282,7 @@ class AddCropPositiond(MapTransform):
                 data[f"{key}_crop_end"] = self.crop_end
             else: 
                 if not self.allow_missing_keys: 
-                    raise KeyError
+                    raise KeyError(f"Specified key '{key}' not found in data.")
         return data
 
 class CropForegroundd(CropForegroundd): 
@@ -381,4 +382,79 @@ class RandSpatialCropd(RandSpatialCropd):
             # print(data[f"{key}_crop_start"])
             # print(data[f"{key}_crop_end"])
         return data
+
+# class RandCropByPosNegLabel(RandCropByPosNegLabel): 
+#     def __call__(self, img, label = None, image = None, fg_indices = None, bg_indices = None, randomize = True, lazy = None):
+#         """
+#         Args:
+#             img: input data to crop samples from based on the pos/neg ratio of `label` and `image`.
+#                 Assumes `img` is a channel-first array.
+#             label: the label image that is used for finding foreground/background, if None, use `self.label`.
+#             image: optional image data to help select valid area, can be same as `img` or another image array.
+#                 use ``label == 0 & image > image_threshold`` to select the negative sample(background) center.
+#                 so the crop center will only exist on valid image area. if None, use `self.image`.
+#             fg_indices: foreground indices to randomly select crop centers,
+#                 need to provide `fg_indices` and `bg_indices` together.
+#             bg_indices: background indices to randomly select crop centers,
+#                 need to provide `fg_indices` and `bg_indices` together.
+#             randomize: whether to execute the random operations, default to `True`.
+#             lazy: a flag to override the lazy behaviour for this call, if set. Defaults to None.
+
+#         """
+#         if image is None:
+#             image = self.image
+#         if randomize:
+#             if label is None:
+#                 label = self.label
+#             self.randomize(label, fg_indices, bg_indices, image)
+#         results: list[torch.Tensor] = []
+#         if self.centers is not None:
+#             img_shape = img.peek_pending_shape() if isinstance(img, MetaTensor) else img.shape[1:]
+#             roi_size = fall_back_tuple(self.spatial_size, default=img_shape)
+#             lazy_ = self.lazy if lazy is None else lazy
+#             for i, center in enumerate(self.centers):
+#                 cropper = SpatialCrop(roi_center=center, roi_size=roi_size, lazy=lazy_)
+#                 cropped = cropper(img)
+#                 if get_track_meta():
+#                     ret_: MetaTensor = cropped  # type: ignore
+#                     ret_.meta[Key.PATCH_INDEX] = i
+#                     ret_.meta["crop_center"] = center
+#                     self.push_transform(ret_, replace=True, lazy=lazy_)
+#                 results.append(cropped)
+#         return results
+
+class RandCropByPosNegLabeld(RandCropByPosNegLabeld): 
+    # def __init__(self, keys, label_key, spatial_size, pos = 1, neg = 1, num_samples = 1, image_key = None, image_threshold = 0, fg_indices_key = None, bg_indices_key = None, allow_smaller = False, allow_missing_keys = False, lazy = False):
+    #     pass
+        
+    def __call__(self, data, lazy = None):
+        d = dict(data)
+        fg_indices = d.pop(self.fg_indices_key, None)
+        bg_indices = d.pop(self.bg_indices_key, None)
+
+        self.randomize(d.get(self.label_key), fg_indices, bg_indices, d.get(self.image_key))
+
+        # initialize returned list with shallow copy to preserve key ordering
+        ret: list = [dict(d) for _ in range(self.cropper.num_samples)]
+        # deep copy all the unmodified data
+        for i in range(self.cropper.num_samples):
+            for key in set(d.keys()).difference(set(self.keys)):
+                ret[i][key] = deepcopy(d[key])
+
+        lazy_ = self.lazy if lazy is None else lazy
+        for key in self.key_iterator(d):
+            for i, im in enumerate(self.cropper(d[key], randomize=False, lazy=lazy_)):
+                ret[i][key] = im
+                
+                if f"{key}_crop_start" in d: # if we stack random cropping after a center or foreground crop, we need to adjust the crop_start and crop_end
+                    prev_crop_start = d[f"{key}_crop_start"]
+                    new_crop_start = prev_crop_start + Tensor(im.meta['crop_center']) // 2
+                    new_crop_end = new_crop_start + Tensor(self.cropper.spatial_size)
+                else:
+                    new_crop_start = Tensor([0,0,0])
+                    new_crop_end = Tensor(self.cropper.spatial_size)
+                ret[i][f"{key}_crop_start"] = new_crop_start
+                ret[i][f"{key}_crop_end"] = new_crop_end
+                # ret[i]['pos_neg_center'] = im.meta['crop_center']
+        return ret
         

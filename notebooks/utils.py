@@ -131,7 +131,7 @@ def convert_paths_file(path, to: Literal["workstation", "cluster"] = "workstatio
     with open(target_path, 'w') as f: 
         json.dump(new_paths, )
     
-def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertical", "horizontal"] = "horizontal", input_tasks: List[str] = None, output_tasks: List[str] = None, slice: int = None): 
+def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertical", "horizontal"] = "horizontal", input_tasks: List[str] = None, output_tasks: List[str] = None, slice: int = None, seg_key: str = None): 
     has_batch = batch is not None
     has_pred = pred is not None
     
@@ -170,7 +170,7 @@ def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertica
     if has_batch: 
         n_slices = batch[input_tasks[0]].shape[-1]
     else: 
-        n_slices = pred['selected_patches'][output_tasks[0]].shape[-1]
+        n_slices = pred['selected_patches'][list(pred['selected_patches'].keys())[0]].shape[-1]
     
     slice = n_slices // 2 if slice is None else slice % n_slices
     
@@ -184,25 +184,39 @@ def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertica
                 else: 
                     ax = axs[i]
                 img = batch[task][sample_idx]
+                vmin, vmax = None, None
+                if task == seg_key: 
+                    vmin = 0
+                    vmax = img.max().item()
                 img_slice = img[0, ..., slice].detach().cpu().numpy()
                 ax.set_ylabel(task)
-                ax.imshow(img_slice, cmap="viridis")
+                ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
                 ax.set_title(f"{task} input")
 
             if has_pred: 
                 ax = axs[i, 1 * has_batch] if mode == 'vertical' else axs[1 * has_batch, i]
                 img = pred['selected_patches'][task][sample_idx]
+                vmin, vmax = None, None
+                if task == seg_key: 
+                    img = torch.argmax(img, dim=-4, keepdim=True)
+                    vmin = 0
+                    vmax = pred['reconstructed_patches'][task].shape[-4] - 1
                 img_slice = img[0, ..., slice].detach().cpu().numpy()
                 ax.set_ylabel(task)
-                ax.imshow(img_slice, cmap="viridis")
+                ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
                 ax.set_title(f"{task} selected patches")
         
         if task in output_tasks:
             ax = axs[i, 1 + 1 * has_batch] if mode == 'vertical' else axs[1 + 1 * has_batch, i]
             img = pred['reconstructed_patches'][task][sample_idx]
+            vmin, vmax = None, None
+            if task == seg_key: 
+                vmin = 0 
+                vmax = img.shape[-4] - 1
+                img = torch.argmax(img, dim=-4, keepdim=True)
             img_slice = img[0, ..., slice].detach().cpu().numpy()
             ax.set_ylabel(task)
-            ax.imshow(img_slice, cmap="viridis")
+            ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
             ax.set_title(f"{task} reconstruction")
     
     plt.tight_layout()

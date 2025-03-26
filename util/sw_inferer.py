@@ -49,7 +49,8 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
     def __init__(
         self,
         seg_type,
-        tasks,
+        input_tasks,
+        output_tasks,
         patch_size,
         overlap=0.0,
         offset=0,
@@ -69,7 +70,8 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             pad_value=pad_value,
             device=device,
         )
-        self.tasks = tasks
+        self.input_tasks = input_tasks
+        self.output_tasks = output_tasks
         self.seg_type = seg_type
         self.patch_size = patch_size
         self.device = device
@@ -77,7 +79,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         self.split_imgs = transforms.Compose(
             [
                 transforms.SplitDimd(
-                    keys="images", output_postfixes=tasks, dim=1, update_meta=True
+                    keys="images", output_postfixes=input_tasks, dim=1, update_meta=True
                 ),
                 transforms.DeleteItemsd(
                     keys=[
@@ -136,12 +138,8 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         # TODO: implement merging
         reconstructed_patches = {}
         selected_patches = {}
-        for task in self.tasks:
-            recon_merger = AvgMerger(
-                merged_shape=merged_shape,
-                cropped_shape=merged_shape,
-                device=self.device,
-            )
+        
+        for task in self.input_tasks:
             sel_merger = AvgMerger(
                 merged_shape=merged_shape,
                 cropped_shape=merged_shape,
@@ -150,16 +148,30 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             for idx, output in enumerate(outputs):
                 # print(output['selected_patches'].keys())
                 location = locations[idx]
-                recon_values = output["reconstructed_patches"][task]
                 sel_values = output["selected_patches"][task]
-                recon_merger.aggregate(recon_values, location)
                 sel_merger.aggregate(sel_values, location)
-            recon_merger.finalize()
-            sel_merger.finalize()
-            merged_task = recon_merger.get_values()
             sel_task = sel_merger.get_values()
-            reconstructed_patches[task] = merged_task
+            sel_merger.finalize()
             selected_patches[task] = sel_task
+        
+        for task in self.output_tasks:
+            task_n_output_channels = outputs[0]["reconstructed_patches"][task].shape[-4] 
+            task_output_shape = (merged_shape[0], task_n_output_channels) + merged_shape[-3:]
+            recon_merger = AvgMerger(
+                merged_shape=task_output_shape,
+                cropped_shape=task_output_shape,
+                # merged_shape=merged_shape,
+                # cropped_shape=merged_shape,
+                device=self.device,
+            )
+            for idx, output in enumerate(outputs):
+                # print(output['selected_patches'].keys())
+                location = locations[idx]
+                recon_values = output["reconstructed_patches"][task]
+                recon_merger.aggregate(recon_values, location)
+            recon_merger.finalize()
+            merged_task = recon_merger.get_values()
+            reconstructed_patches[task] = merged_task
         return {
             "reconstructed_patches": reconstructed_patches,
             "selected_patches": selected_patches,
