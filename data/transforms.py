@@ -67,6 +67,10 @@ class CropToMask(MapTransform):
                     print(f"{self.use_class=}")
                     raise e
             bbox = data[f"crop_bounding_box:{use_class}"]
+            bbox_start = Tensor([i[0] for i in bbox])
+            # crop_end = Tensor([i[1] for i in bbox])
+            # print(f"{crop_start=}")
+            # print(f"{crop_end=}")
             padding = [ i for tuples in data[f"pad_bounding_box:{use_class}"]
                 for i in list(reversed(tuples))
             ]
@@ -77,9 +81,34 @@ class CropToMask(MapTransform):
                     int(bbox[1][0]) : int(bbox[1][1]) + 1,
                     int(bbox[2][0]) : int(bbox[2][1]) + 1,
                 ]
+
+                # print(data[key].shape)
                 # padding =
+
+                # this works since padding must be a multiple of 2
+                # padding after reverse: 
+                # [d_start, d_end, w_start, w_end, h_start, h_end]    
+                # padding before reverse: 
+                # [h_end, h_start, w_end, w_start, d_end, d_start]
+                # -> need h_start, w_start and d_start to calculate crop offset
+                # thus the uneven indices
+                padding_offset = Tensor([ - padding[2 * i + 1] for i in range(len(padding) // 2)]).long()
+                
                 padding.reverse()
                 data[key] = F.pad(data[key], tuple(padding), "constant", 0)
+                print(f"{bbox_start.shape=}")
+                crop_end = bbox_start + Tensor(data[key].shape[1:]) 
+                crop_start = bbox_start + padding_offset
+                
+                if f"{key}_crop_start" in data:
+                    prev_crop_start = data[f"{key}_crop_start"]
+                    data[f"{key}_crop_end"] = prev_crop_start + crop_end
+                    data[f"{key}_crop_start"] = prev_crop_start + crop_start
+                else: 
+                    data[f"{key}_crop_start"] = crop_start
+                    data[f"{key}_crop_end"] = crop_end
+                print(f"{data[f'{key}_crop_start']=}")
+                print(f"{data[f'{key}_crop_end']=}") 
             elif not self.allow_missing_keys:
                 raise KeyError(f"Specified key '{key}' not found in data.")
 

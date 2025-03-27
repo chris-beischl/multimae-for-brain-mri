@@ -44,6 +44,7 @@ class MultiMAESegmentationTrainer(MultiMAEBaseTrainer):
                             num_classes=self.model.output_adapters.seg.out_channels,
                             average="macro",
                             # ignore_index=0
+                            # input_format='index'
                         ),
                     }
                 )

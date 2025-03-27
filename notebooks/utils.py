@@ -184,7 +184,8 @@ def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertica
                 else: 
                     ax = axs[i]
                 img = batch[task][sample_idx]
-                vmin, vmax = None, None
+                vmin, vmax = -1, 1
+                # vmin, vmax = None, None
                 if task == seg_key: 
                     vmin = 0
                     vmax = img.max().item()
@@ -196,7 +197,8 @@ def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertica
             if has_pred: 
                 ax = axs[i, 1 * has_batch] if mode == 'vertical' else axs[1 * has_batch, i]
                 img = pred['selected_patches'][task][sample_idx]
-                vmin, vmax = None, None
+                vmin, vmax = -1, 1
+                # vmin, vmax = None, None
                 if task == seg_key: 
                     img = torch.argmax(img, dim=-4, keepdim=True)
                     vmin = 0
@@ -209,7 +211,8 @@ def visualize(batch=None, pred=None, sample_idx: int = 0, mode: Literal["vertica
         if task in output_tasks:
             ax = axs[i, 1 + 1 * has_batch] if mode == 'vertical' else axs[1 + 1 * has_batch, i]
             img = pred['reconstructed_patches'][task][sample_idx]
-            vmin, vmax = None, None
+            vmin, vmax = -1, 1
+            # vmin, vmax = None, None
             if task == seg_key: 
                 vmin = 0 
                 vmax = img.shape[-4] - 1
