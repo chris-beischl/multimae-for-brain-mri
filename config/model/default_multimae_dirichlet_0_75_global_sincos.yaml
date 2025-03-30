@@ -1,0 +1,10 @@
+defaults: 
+  - default_multimae_dirichlet_0_75.yaml
+  - _self_
+
+model_params:
+  img_size: [40, 44, 36]
+  patch_size: 4
+  encoder_pos_embed_type: 'global_sincos'
+  decoder_pos_embed_type: 'perceptron'
+  global_img_size: [240,240,160]
