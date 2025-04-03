@@ -120,7 +120,7 @@ class MultiMAE3D(torch.nn.Module):
         self.input_adapters = nn.ModuleDict(input_adapters)
 
         for _, output_adapter in output_adapters.items():
-            output_adapter.init(enc_embed_dim=embed_dim, enc_depth=self.depth)
+            output_adapter.init(enc_embed_dim=embed_dim, enc_depth=self.depth, input_tasks=list(self.input_adapters.keys()))
         self.output_adapters = nn.ModuleDict(output_adapters)
 
         # =====================================================================
@@ -330,6 +330,8 @@ class MultiMAE3D(torch.nn.Module):
                 if self.pos_embed_type == "global_sincos": # global_grid is larger than self.patchified_dim
                     crop_start_patchified = torch.stack([x["crop_start"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
                     crop_end_patchified = torch.stack([x["crop_end"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
+                    # print(f"{task}: {crop_start_patchified=}")
+                    # print(f"{task}: {crop_end_patchified=}")
                     batch_pos_embed = get_cropped_pos_embed(self.pos_embed, crop_start_patchified, crop_end_patchified)
                     patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
                 else: 
@@ -348,6 +350,7 @@ class MultiMAE3D(torch.nn.Module):
 
             # Shuffle positional embeddings in the same way as patches and only
             # select the first num_selected_patches
+            # print(f"{task}: {batch_pos_embed.shape=}")
             batch_pos_embed = batch_pos_embed[
                 torch.arange(batch_size)[:, None], perm_idx, ...
             ]
@@ -378,10 +381,10 @@ class MultiMAE3D(torch.nn.Module):
         # =====================================================================
         # Pass through transformer
         encoder_tokens = []
-        x = input_tokens
+        x_hat = input_tokens
         for encoder_block in self.encoder: 
-            x = encoder_block(x)
-            encoder_tokens.append(x)
+            x_hat = encoder_block(x_hat)
+            encoder_tokens.append(x_hat)
             
         if only_encode: 
             return encoder_tokens
@@ -410,7 +413,7 @@ class MultiMAE3D(torch.nn.Module):
             task_range = task_ranges[task] if task in task_ranges else None
             perm_index = perm_indices[task] if task in perm_indices else None
             output_patches = output_adapter(
-                encoder_tokens, task_range, perm_index, patchified_dim
+                encoder_tokens, task_range, perm_index, patchified_dim, input_images=x, 
             )
             # recon_patches = output_patches[:, :num_masked_tokens]
             # reconstructed_patches[task] = recon_patches
@@ -593,6 +596,7 @@ def instantiate_output_adapters(
     segmenter_patch_div: int = 1, 
     classifier: Optional[str] = None, 
     num_classes: Optional[str] = None, 
+    unetr_use_input: bool = False, 
     **kwargs,
 ):
     
@@ -610,7 +614,7 @@ def instantiate_output_adapters(
         'reconstruct_rate': decoder_reconstruct_rate,  
         'reconstruct_all_testing': decoder_reconstruct_all_testing, 
         'segmenter_patch_div': segmenter_patch_div, 
-        
+        'unetr_use_input': unetr_use_input,  
     }
 
     # for backwards compatibility

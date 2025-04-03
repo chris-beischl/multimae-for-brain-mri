@@ -386,6 +386,8 @@ class SpatialOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
+        *args, 
+        **kwargs
     ):
         x = self._process_tokens(encoder_tokens, task_range, perm_idx, patchified_dim)
 
@@ -503,6 +505,8 @@ class SegmenterOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
+        *args, 
+        **kwargs
     ):
 
         x = self.spatial_output_adapter._process_tokens(
@@ -740,6 +744,8 @@ class SETROutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
+        *args, 
+        **kwargs
     ):
         x = self.spatial_output_adapter._process_tokens(
             encoder_tokens, task_range, perm_idx, patchified_dim
@@ -859,6 +865,8 @@ class ConvSpatialOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
+        *args, 
+        **kwargs
     ):
         x = self.spatial_output_adapter.forward(
             encoder_tokens, task_range, perm_idx, patchified_dim
@@ -971,6 +979,8 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
+        *args, 
+        **kwargs
     ):
         print(f"PatchConvSpatialAdapter start forward")
         x = self.spatial_output_adapter._process_tokens(
@@ -1019,6 +1029,7 @@ class UNETROutputAdapter(nn.Module):
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
+        unetr_use_input: bool = False, 
         *args,
         **kwargs,
     ):
@@ -1048,6 +1059,7 @@ class UNETROutputAdapter(nn.Module):
         self.pos_embed_type = pos_embed_type
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
+        self.unetr_use_input = unetr_use_input
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
@@ -1077,7 +1089,7 @@ class UNETROutputAdapter(nn.Module):
         if (enc_embed_dim is not None) and (enc_depth is not None): 
             self.init(enc_embed_dim, enc_depth)
     
-    def init(self, enc_embed_dim: int, enc_depth: int, *args, **kwarks):
+    def init(self, enc_embed_dim: int, enc_depth: int, input_tasks, *args, **kwarks):
         # assert that the encoder depth is a multiple of the decoder depth:
         assert enc_depth % self.depth == 0, "Encoder Depth must be a multiple of decoder depth"
         
@@ -1085,7 +1097,7 @@ class UNETROutputAdapter(nn.Module):
         assert self.depth == 4, "For UNETROutputAdapter, Depth must be 4!"
         self.enc_embed_dim = enc_embed_dim
         self.enc_depth = enc_depth
-        
+        self.input_tasks = input_tasks
         
         blocks_per_decoder_adapter = int(enc_depth / self.depth)
         indices = list(range(blocks_per_decoder_adapter-1, enc_depth, blocks_per_decoder_adapter))
@@ -1116,6 +1128,15 @@ class UNETROutputAdapter(nn.Module):
                 for _ in range(self.depth)
             ]
         )
+        
+        self.in_channels = len(self.input_tasks)
+        
+        if self.unetr_use_input: 
+            self.decoder0 = \
+                nn.Sequential(
+                    UNETR.Conv3DBlock(self.in_channels, 32, 3),
+                    UNETR.Conv3DBlock(32, 64, 3)
+                )
         
         # U-Net Decoder
         self.decoder3 = \
@@ -1162,7 +1183,7 @@ class UNETROutputAdapter(nn.Module):
         self.decoder0_header = \
             nn.Sequential(
                 # changed input from 128 to 64 since it doesn't combine with input patches!
-                UNETR.Conv3DBlock(64, 64),
+                UNETR.Conv3DBlock(128, 64) if self.unetr_use_input else UNETR.Conv3DBlock(64, 64),
                 UNETR.Conv3DBlock(64, 64),
                 UNETR.SingleConv3DBlock(64, self.out_channels, 1)
             )
@@ -1173,6 +1194,9 @@ class UNETROutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
+        input_images = None, 
+        *args, 
+        **kwargs
     ):
         assert isinstance(encoder_tokens, list), f"encoder_tokens must be list, found {type(encoder_tokens)}"
         blocks_per_decoder_adapter = int(self.enc_depth / self.depth)
@@ -1194,7 +1218,11 @@ class UNETROutputAdapter(nn.Module):
         z2 = self.decoder6_upsampler(torch.cat([z2, z3], dim=1))
         z1 = self.decoder3(z[0])
         z1 = self.decoder3_upsampler(torch.cat([z1, z2], dim=1))
-        x = self.decoder0_header(z1)
+        if self.unetr_use_input: 
+            z0 = self.decoder0(torch.cat([input_images[task] for task in self.input_tasks], dim=1))
+            x = self.decoder0_header(torch.cat([z0, z1], dim=1))
+        else: 
+            x = self.decoder0_header(z1)
         x = patchify(x, patch_size=self.patch_size)
         
         if perm_idx is not None: 

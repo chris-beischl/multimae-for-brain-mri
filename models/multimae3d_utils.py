@@ -230,8 +230,6 @@ def get_cropped_pos_embed(pos_embed, crop_start_coords, crop_end_coords):
         start_h, start_w, start_d = crop_start_coords[i]
         end_h, end_w, end_d = crop_end_coords[i]
 
-        # print(f"{end_h - start_h}, {end_w - start_w}, {end_d - start_d}")
-        
         # Crop the positional embedding
         pos_embed_crop = pos_embed[:, start_h:end_h, start_w:end_w, start_d:end_d]  # (C, H_crop, W_crop, D_crop)
         # print(f"{pos_embed_crop.shape=}")
@@ -240,7 +238,6 @@ def get_cropped_pos_embed(pos_embed, crop_start_coords, crop_end_coords):
         # print(f"{pos_embed_flat.shape=}")
 
         cropped_embeds.append(pos_embed_flat)
-
     return torch.stack(cropped_embeds, dim=0) # (B, H_crop*W_crop*D_crop, C)
 
 
