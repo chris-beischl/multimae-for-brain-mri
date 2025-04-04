@@ -412,46 +412,6 @@ class RandSpatialCropd(RandSpatialCropd):
             # print(data[f"{key}_crop_end"])
         return data
 
-# class RandCropByPosNegLabel(RandCropByPosNegLabel): 
-#     def __call__(self, img, label = None, image = None, fg_indices = None, bg_indices = None, randomize = True, lazy = None):
-#         """
-#         Args:
-#             img: input data to crop samples from based on the pos/neg ratio of `label` and `image`.
-#                 Assumes `img` is a channel-first array.
-#             label: the label image that is used for finding foreground/background, if None, use `self.label`.
-#             image: optional image data to help select valid area, can be same as `img` or another image array.
-#                 use ``label == 0 & image > image_threshold`` to select the negative sample(background) center.
-#                 so the crop center will only exist on valid image area. if None, use `self.image`.
-#             fg_indices: foreground indices to randomly select crop centers,
-#                 need to provide `fg_indices` and `bg_indices` together.
-#             bg_indices: background indices to randomly select crop centers,
-#                 need to provide `fg_indices` and `bg_indices` together.
-#             randomize: whether to execute the random operations, default to `True`.
-#             lazy: a flag to override the lazy behaviour for this call, if set. Defaults to None.
-
-#         """
-#         if image is None:
-#             image = self.image
-#         if randomize:
-#             if label is None:
-#                 label = self.label
-#             self.randomize(label, fg_indices, bg_indices, image)
-#         results: list[torch.Tensor] = []
-#         if self.centers is not None:
-#             img_shape = img.peek_pending_shape() if isinstance(img, MetaTensor) else img.shape[1:]
-#             roi_size = fall_back_tuple(self.spatial_size, default=img_shape)
-#             lazy_ = self.lazy if lazy is None else lazy
-#             for i, center in enumerate(self.centers):
-#                 cropper = SpatialCrop(roi_center=center, roi_size=roi_size, lazy=lazy_)
-#                 cropped = cropper(img)
-#                 if get_track_meta():
-#                     ret_: MetaTensor = cropped  # type: ignore
-#                     ret_.meta[Key.PATCH_INDEX] = i
-#                     ret_.meta["crop_center"] = center
-#                     self.push_transform(ret_, replace=True, lazy=lazy_)
-#                 results.append(cropped)
-#         return results
-
 class RandCropByPosNegLabeld(RandCropByPosNegLabeld): 
     # def __init__(self, keys, label_key, spatial_size, pos = 1, neg = 1, num_samples = 1, image_key = None, image_threshold = 0, fg_indices_key = None, bg_indices_key = None, allow_smaller = False, allow_missing_keys = False, lazy = False):
     #     pass
