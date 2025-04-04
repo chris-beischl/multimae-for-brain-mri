@@ -57,6 +57,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         filter_fn=None,
         pad_mode="constant",
         pad_value=0,
+        return_patches: bool = False,
         device=None,
         *args,
         **kwargs
@@ -74,6 +75,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         self.output_tasks = output_tasks
         self.seg_type = seg_type
         self.patch_size = patch_size
+        self.return_patches = return_patches
         self.device = device
 
         self.split_imgs = transforms.Compose(
@@ -106,6 +108,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
 
         outputs = []
         locations = []
+        split_patches = []
         for x, loc in self.splitter(img):
             if isinstance(self.patch_size, int):
                 crop_end = tuple([d + self.patch_size for d in list(loc)])
@@ -116,27 +119,27 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             images_crop_start = torch.tensor(loc)[None, :].repeat(img.shape[0], 1).float().to(self.device)
             images_crop_end = torch.tensor(crop_end)[None, :].repeat(img.shape[0], 1).float().to(self.device) 
             if 'images_crop_start' in batch: 
-                # print(f"has images_crop_start")
                 images_crop_start += batch['images_crop_start']
                 images_crop_end += batch['images_crop_start']
-                # print(images_crop_start)
-                # print(images_crop_end)
-                # print()
             split_batch = {
                 "images": x,
                 "crop_start": images_crop_start,
                 "crop_end": images_crop_end,
             }
             split_batch = self.split_imgs(split_batch)
+            
             outputs.append(
                 predictor.forward(
                     split_batch, return_as_image=True, return_as_dict=True
                 )
             )
             locations.append(loc)
+            if self.return_patches: 
+                split_patches.append(split_batch)
+            
 
         # TODO: implement merging
-        reconstructed_patches = {}
+        reconstructed_image = {}
         selected_patches = {}
         
         for task in self.input_tasks:
@@ -171,8 +174,10 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
                 recon_merger.aggregate(recon_values, location)
             recon_merger.finalize()
             merged_task = recon_merger.get_values()
-            reconstructed_patches[task] = merged_task
+            reconstructed_image[task] = merged_task
         return {
-            "reconstructed_patches": reconstructed_patches,
+            "reconstructed_image": reconstructed_image,
             "selected_patches": selected_patches,
+            "patches": split_patches,
+            "reconstructed_patches": [o['reconstructed_patches'] for o in outputs], 
         }

@@ -322,7 +322,7 @@ def visualize(
                     img = img.sigmoid() > 0.5
                     img = label_remapper(img)
                     vmax = img.max()
-                else: 
+                else:
                     vmax = img.shape[-4] - 1
                     img = torch.argmax(img, dim=-4, keepdim=True)
             img_slice = img[0, ..., slice].detach().cpu().numpy()
