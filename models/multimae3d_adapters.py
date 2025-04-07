@@ -1461,7 +1461,7 @@ class UNETROutputAdapter(nn.Module):
             # print(f"{zb.shape=}")
         if self.unetr_use_input: 
             za = self.decoders[0](torch.cat([input_images[task] for task in self.input_tasks], dim=1))
-            zb = self.decoder_header(torch.cat([za, zb], dim=1))
+            x = self.decoder_header(torch.cat([za, zb], dim=1))
             # print(f"{za.shape=}")
             # print(f"{x.shape=}") 
         else:
