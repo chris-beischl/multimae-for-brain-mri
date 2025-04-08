@@ -10,10 +10,6 @@ from monai.utils.misc import set_determinism
 from pytorch_lightning.loggers import WandbLogger
 # from models import UniBrain, beforeFuse, ModelRes
 
-from util.autoencoder_trainer import MultiMAETrainer, BaseTrainer
-from util.classification_trainer import MultiMAEClassificationTrainer, ClassificationTrainer
-from util.contrastive_autoencoder_trainer import ContrastiveMultiMAETrainer
-from util.segmentation_trainer import MultiMAESegmentationTrainer
 
 import wandb.util
 
@@ -55,23 +51,54 @@ import wandb.util
 
 #     return image_encoder, text_encoder, tokenizer, fuseModule, unibrain
 
+def get_training_type(cfg):
+    """
+    Get training type name from the config. 
+    """
+    training_type = cfg.general.get('training_type', 'autoencoder')
+    if not isinstance(training_type, str):
+        training_type = training_type.name
+    return training_type
+
 def init_trainer(cfg): 
-    if 'training_type' not in cfg.general or cfg.general.training_type.name == 'autoencoder': 
-        return MultiMAETrainer(cfg)
-    elif cfg.general.training_type.name == 'contrastive_autoencoder': 
-        return ContrastiveMultiMAETrainer(cfg)
-    elif cfg.general.training_type.name == 'segmentation': 
-        return MultiMAESegmentationTrainer(cfg)
-    elif cfg.general.training_type.name == 'multilabel_segmentation': 
-        return MultiMAESegmentationTrainer(cfg, multilabel=True)
-    elif cfg.general.training_type.name == 'classifier': 
-        return MultiMAEClassificationTrainer(cfg)
-    elif cfg.general.training_type.name == 'baseline_classifier':
-        return ClassificationTrainer(cfg)
-    elif cfg.general.training_type.name == 'multilabel_autoencoder':
-        return MultiMAETrainer(cfg, multilabel=True)
-    else: 
-        raise NotImplementedError
+    from util.autoencoder_trainer import MultiMAETrainer, BaseTrainer
+    from util.classification_trainer import MultiMAEClassificationTrainer, ClassificationTrainer
+    from util.contrastive_autoencoder_trainer import ContrastiveMultiMAETrainer
+    from util.segmentation_trainer import MultiMAESegmentationTrainer
+    available_trainer = {
+        "autoencoder": MultiMAETrainer,
+        "contrastive_autoencoder": ContrastiveMultiMAETrainer,
+        "segmentation": MultiMAESegmentationTrainer,
+        "multilabel_segmentation": MultiMAESegmentationTrainer,
+        "classifier": MultiMAEClassificationTrainer,
+        "baseline_classifier": ClassificationTrainer,
+        "multilabel_autoencoder": MultiMAETrainer,
+    }
+    
+    training_type = get_training_type(cfg)
+    multilabel = 'multilabel' in training_type
+
+    if training_type not in available_trainer:
+        raise NotImplementedError(f"Training type {training_type} not implemented.")
+    
+    return available_trainer[training_type](cfg, multilabel=multilabel)
+    
+    # if training_type == 'autoencoder': 
+    #     return MultiMAETrainer(cfg)
+    # elif training_type == 'contrastive_autoencoder': 
+    #     return ContrastiveMultiMAETrainer(cfg)
+    # elif training_type == 'segmentation': 
+    #     return MultiMAESegmentationTrainer(cfg)
+    # elif training_type == 'multilabel_segmentation': 
+    #     return MultiMAESegmentationTrainer(cfg, multilabel=multilabel)
+    # elif training_type == 'classifier': 
+    #     return MultiMAEClassificationTrainer(cfg)
+    # elif training_type == 'baseline_classifier':
+    #     return ClassificationTrainer(cfg)
+    # elif training_type == 'multilabel_autoencoder':
+    #     return MultiMAETrainer(cfg, multilabel=True)
+    # else: 
+    #     raise NotImplementedError
 
 def init_experiment(cfg):
     print("#" * 40 + " Experiment: {} ".format(cfg.name) + "#" * 40)

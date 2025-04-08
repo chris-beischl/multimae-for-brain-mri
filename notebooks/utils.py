@@ -10,9 +10,10 @@ import torch
 import numpy as npd
 import json
 
-from util import init_experiment, MultiMAETrainer
+# from util import init_experiment, MultiMAETrainer
 from train import get_datasets, get_dataloaders
 from models.multimae3d import create_multimae, unshuffle_patches, unpatchify, rearrange
+# from util.setup_functions import init_trainer
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 print(f"Device: {device}")
@@ -117,7 +118,9 @@ def load_trainer_model(
     load_output_adapters: List[str] = None,
     device="cpu",
 ):
-    trainer = MultiMAETrainer(cfg)
+    from util.setup_functions import init_trainer
+
+    trainer = init_trainer(cfg)
     trainer.load_model_checkpoints(
         checkpoint_path,
         load_input_adapters=load_input_adapters,

@@ -41,6 +41,7 @@ from models.multimae3d_adapters import (
     LinearOutputAdapter, 
 )
 from models import multimae3d_adapters
+from util.setup_functions import get_training_type
 
 # =============================================================================
 # MultiMAE for 3D data
@@ -562,11 +563,12 @@ def instantiate_input_adapters(
     input_has_learnable_embed: bool = False,
     **kwawrgs,
 ):
-
     input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
+    training_type = get_training_type(cfg)
+    
     input_adapters = []
     for task in input_tasks:
-        task_in_channels = cfg.model.model_params.num_seg_classes if (task == 'seg') and ('multilabel' in cfg.general.training_type.name) else in_channels
+        task_in_channels = cfg.model.model_params.num_seg_classes if (task == 'seg') and ('multilabel' in training_type) else in_channels
         adapter = PatchedInputAdapter(
             task_in_channels,
             img_size,
@@ -605,6 +607,7 @@ def instantiate_output_adapters(
     **kwargs,
 ):
     
+    training_type = get_training_type(cfg) 
     adapter_opts = {
         'img_size': img_size, 
         'patch_size': patch_size, 
@@ -640,7 +643,7 @@ def instantiate_output_adapters(
     for task in output_tasks:
         print(task)
         task_out_channels = num_seg_classes if task == 'seg' else out_channels
-        task_in_channels = num_seg_classes if 'multilabel' in cfg.general.training_type.name and task == 'seg' else 1
+        task_in_channels = num_seg_classes if 'multilabel' in training_type and task == 'seg' else 1
         adapter_type = seg_output_adapter_type if task == 'seg' else output_adapter_type
         if adapter_type in ADAPTERS: 
             adapter = ADAPTERS[adapter_type]
