@@ -17,6 +17,7 @@ class TrainingType(Enum):
     segmentation = 4
     multilabel_segmentation = 5
     contrastive_autoencoder = 6
+    multilabel_autoencoder = 7
 
 @dataclass
 class GeneralConfig:

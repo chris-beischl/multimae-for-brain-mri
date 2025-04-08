@@ -68,6 +68,8 @@ def init_trainer(cfg):
         return MultiMAEClassificationTrainer(cfg)
     elif cfg.general.training_type.name == 'baseline_classifier':
         return ClassificationTrainer(cfg)
+    elif cfg.general.training_type.name == 'multilabel_autoencoder':
+        return MultiMAETrainer(cfg, multilabel=True)
     else: 
         raise NotImplementedError
 

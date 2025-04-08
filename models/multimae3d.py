@@ -635,12 +635,13 @@ def instantiate_output_adapters(
     for task in output_tasks:
         print(task)
         task_out_channels = num_seg_classes if task == 'seg' else out_channels
+        task_in_channels = num_seg_classes if 'multilabel' in cfg.general.training_type.name and task == 'seg' else 1
         adapter_type = seg_output_adapter_type if task == 'seg' else output_adapter_type
         if adapter_type in ADAPTERS: 
             adapter = ADAPTERS[adapter_type]
         else: 
             adapter = getattr(multimae3d_adapters, adapter_type)
-        adapter = adapter(**adapter_opts, out_channels=task_out_channels)
+        adapter = adapter(**adapter_opts, out_channels=task_out_channels, in_channels=task_in_channels)
         output_adapters.append((task,adapter))
     
     if classifier == 'linear': 
