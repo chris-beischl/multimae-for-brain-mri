@@ -1332,18 +1332,10 @@ class UNETROutputAdapter(nn.Module):
             ]
         )
         
-        self.in_channels = len(self.input_tasks)
+        self.in_channels = len([task for task in self.input_tasks if task != 'seg'])
         base_dim = 64 
         decoder_dim = base_dim * 2 ** (self.depth - 1)
         print(f"{decoder_dim=}")
-        
-        # if self.unetr_use_input: 
-        #     self.decoder0 = \
-        #         nn.Sequential(
-        #             UNETR.Conv3DBlock(self.in_channels, 32, 3),
-        #             UNETR.Conv3DBlock(32, 64, 3)
-        #         )
-        
         
         self.decoders = nn.ModuleList(
             [
@@ -1377,50 +1369,7 @@ class UNETROutputAdapter(nn.Module):
             self.decoder_upsamplers.append(upsampler)
         
         self.decoder_upsamplers.append(UNETR.SingleDeconv3DBlock(self.embed_dim, decoder_dim)) 
-        
             
-        # # U-Net Decoder
-        # self.decoder3 = \
-        #     nn.Sequential(
-        #         UNETR.Deconv3DBlock(self.embed_dim, 512),
-        #         UNETR.Deconv3DBlock(512, 256),
-        #         UNETR.Deconv3DBlock(256, 128)
-        #     )
-
-        # self.decoder6 = \
-        #     nn.Sequential(
-        #         UNETR.Deconv3DBlock(self.embed_dim, 512),
-        #         UNETR.Deconv3DBlock(512, 256),
-        #     )
-
-        # self.decoder9 = \
-        #     UNETR.Deconv3DBlock(self.embed_dim, 512)
-
-        # self.decoder12_upsampler = \
-        #     UNETR.SingleDeconv3DBlock(self.embed_dim, 512)
-
-        # self.decoder9_upsampler = \
-        #     nn.Sequential(
-        #         UNETR.Conv3DBlock(1024, 512),
-        #         UNETR.Conv3DBlock(512, 512),
-        #         # UNETR.Conv3DBlock(512, 512), # got rid of this one since it was just confusing
-        #         UNETR.SingleDeconv3DBlock(512, 256)
-        #     )
-
-        # self.decoder6_upsampler = \
-        #     nn.Sequential(
-        #         UNETR.Conv3DBlock(512, 256),
-        #         UNETR.Conv3DBlock(256, 256),
-        #         UNETR.SingleDeconv3DBlock(256, 128)
-        #     )
-
-        # self.decoder3_upsampler = \
-        #     nn.Sequential(
-        #         UNETR.Conv3DBlock(256, 128),
-        #         UNETR.Conv3DBlock(128, 128),
-        #         UNETR.SingleDeconv3DBlock(128, 64)
-        #     )
-
         self.decoder_header = \
             nn.Sequential(
                 # changed input from 128 to 64 since it doesn't combine with input patches!
@@ -1460,7 +1409,7 @@ class UNETROutputAdapter(nn.Module):
             # print(f"{za.shape=}")
             # print(f"{zb.shape=}")
         if self.unetr_use_input: 
-            za = self.decoders[0](torch.cat([input_images[task] for task in self.input_tasks], dim=1))
+            za = self.decoders[0](torch.cat([input_images[task] for task in self.input_tasks if task != 'seg'], dim=1))
             x = self.decoder_header(torch.cat([za, zb], dim=1))
             # print(f"{za.shape=}")
             # print(f"{x.shape=}") 
@@ -1468,18 +1417,6 @@ class UNETROutputAdapter(nn.Module):
             x = self.decoder_header(zb)
             # print(f"{x.shape=}")  
         
-        # z4 = self.decoder12_upsampler(z[3])
-        # z3 = self.decoder9(z[2])
-        # z3 = self.decoder9_upsampler(torch.cat([z3, z4], dim=1))
-        # z2 = self.decoder6(z[1])
-        # z2 = self.decoder6_upsampler(torch.cat([z2, z3], dim=1))
-        # z1 = self.decoder3(z[0])
-        # z1 = self.decoder3_upsampler(torch.cat([z1, z2], dim=1))
-        # if self.unetr_use_input: 
-        #     z0 = self.decoder0(torch.cat([input_images[task] for task in self.input_tasks], dim=1))
-        #     x = self.decoder0_header(torch.cat([z0, z1], dim=1))
-        # else: 
-        #     x = self.decoder0_header(z1)
         x = patchify(x, patch_size=self.patch_size)
         
         if perm_idx is not None: 
