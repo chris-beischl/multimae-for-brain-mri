@@ -42,6 +42,7 @@ datasets/*.json
 datasets/*.py
 datasets/preprocessed/*
 recovered_files/
+notebooks/eval_results/*.csv
 *.sh
 !sbatch_train.sh
 *.out

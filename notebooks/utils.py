@@ -18,9 +18,13 @@ device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 print(f"Device: {device}")
 
 
-def load_cfg(config_name: str = "config", config_path: str = "../config"):
+# ok this is a really ugly fix but I can't be bothered to fix it properly rn, I want to go home
+def load_cfg(config_name: str = "config", config_path: str = "../config", not_called_from_notebook: bool = False):
     if isinstance(config_path, Path):
         config_path = str(config_path)
+    # print absolute path: 
+    if not_called_from_notebook:
+        config_path = os.path.join("..", config_path)
     with hydra.initialize(version_base=None, config_path=config_path):
         cfg = hydra.compose(config_name=config_name)
     # cfg = init_experiment(cfg)
@@ -31,8 +35,11 @@ def get_sequences_to_use(cfg):
     return cfg.datasets.sequences_to_use
 
 
-def load_experiment(experiment_path, checkpoint_name):
-    cfg = load_cfg(config_path=experiment_path)
+def load_experiment(experiment_path, checkpoint_name, not_called_from_notebook: bool = False):
+    abs_experiment_path = os.path.abspath(experiment_path)
+    print(abs_experiment_path)
+    cfg = load_cfg(config_path=experiment_path, not_called_from_notebook=not_called_from_notebook)
+    # print absolute path: 
     checkpoint_path = os.path.join(experiment_path, "checkpoints", checkpoint_name)
     if not os.path.exists(checkpoint_path):
         raise ValueError(f"Checkpoint path {checkpoint_path} does not exist.")
@@ -40,10 +47,10 @@ def load_experiment(experiment_path, checkpoint_name):
 
 
 def load_loaders(
-    cfg, path: Union[str, dict] = None, labels: str = None, batch_size: int = None
+    cfg, path: Union[str, dict] = None, labels: str = None, batch_size: int = None, root_dir: str = None
 ):
     # def load_loaders(cfg, single: bool = False, path: str = None, on_workstation: bool = False, batch_size: int = None):
-    root_dir = Path("..")
+    root_dir = Path("..") if root_dir is None else Path(root_dir)
     # if single:
     #     path_data = root_dir.joinpath(Path("datasets/paths_brats_single.json"))
     # # else:
