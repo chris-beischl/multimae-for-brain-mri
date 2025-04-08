@@ -321,6 +321,10 @@ class MultiMAE3D(torch.nn.Module):
             # Tokenize selected patches
             if self.input_adapters[task] is None:
                 continue
+
+            if task == "seg": 
+                selected_shuffled_patches = selected_shuffled_patches.float()
+            # print(f"{selected_shuffled_patches.shape=}, {selected_shuffled_patches.dtype=}")
             tokens[task] = self.input_adapters[task](selected_shuffled_patches)
 
             # check if image has same shape as default. If not interpolte positional embeddings
@@ -562,8 +566,9 @@ def instantiate_input_adapters(
     input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
     input_adapters = []
     for task in input_tasks:
+        task_in_channels = cfg.model.model_params.num_seg_classes if (task == 'seg') and ('multilabel' in cfg.general.training_type.name) else in_channels
         adapter = PatchedInputAdapter(
-            in_channels,
+            task_in_channels,
             img_size,
             patch_size,
             embed_dim=embed_dim,

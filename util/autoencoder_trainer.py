@@ -130,6 +130,8 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
         super().__init__(cfg)
 
         self.multilabel = multilabel
+        if multilabel: 
+            print("Using multilabel=True")
         self._get_metrics()
         self.save_hyperparameters(cfg, ignore="model")
         self.label_remapper = MultiLabelsToBraTSClasses()
@@ -429,8 +431,12 @@ class MultiMAETrainer(MultiMAEBaseTrainer):
             if seq in input_tasks:
                 # print(f"{input_tasks=}")
                 batch_size = inputs[seq].shape[0]
+                input_img = inputs[seq]
+                if seq == 'seg' and label_remapper is not None: 
+                    # print(f"{seq=}, {input_img.shape=}")
+                    input_img = label_remapper(input_img)
                 input_img = (
-                    inputs[seq][idx % batch_size, ..., inputs[seq].shape[-1] // 2]
+                    input_img[idx % batch_size, ..., inputs[seq].shape[-1] // 2]
                     .cpu()
                     .numpy()
                 )
