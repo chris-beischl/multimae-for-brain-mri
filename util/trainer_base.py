@@ -112,7 +112,7 @@ class MultiMAEBaseTrainer(BaseTrainer):
                 pos_embed = interpolate_pos_embed(pos_embed, checkpoint_patchified_dim, model_patchified_dim)
             return pos_embed
         
-        exclude_loading = ["pos_embed"]
+        exclude_loading = ["pos_embed", "loss"]
         exclude_loading += [] if load_input_adapters is None else ["input_adapters"]
         exclude_loading += [] if load_output_adapters is None else ["output_adapters"]
         
@@ -127,6 +127,8 @@ class MultiMAEBaseTrainer(BaseTrainer):
                     state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key]) if "pos_embed" in key else checkpoint_state_dict[key]
             elif "pos_embed" in key:
                 state_dict[key] = check_and_interpolate_pos_embed(checkpoint_state_dict[key])
+            elif "loss" in key: 
+                continue
             else: 
                 raise ValueError(f"Key {key} not found in model state dict") 
     
