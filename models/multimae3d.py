@@ -604,6 +604,7 @@ def instantiate_output_adapters(
     classifier: Optional[str] = None, 
     num_classes: Optional[str] = None, 
     unetr_use_input: bool = False, 
+    setr_interpolation_mode: str = "nearest",
     **kwargs,
 ):
     
@@ -616,13 +617,14 @@ def instantiate_output_adapters(
         'depth': decoder_depth, 
         'num_learnable_tokens': decoder_num_learnable_tokens, 
         'has_learnable_embed': decoder_has_learnable_embed, 
-        'use_x_attn_block': use_x_attn_block, 
+        # 'use_x_attn_block': use_x_attn_block, 
         'attn_type': attn_type,
         'pos_embed_type': decoder_pos_embed_type if decoder_pos_embed_type is not None else pos_embed_type, 
         'reconstruct_rate': decoder_reconstruct_rate,  
         'reconstruct_all_testing': decoder_reconstruct_all_testing, 
         'segmenter_patch_div': segmenter_patch_div, 
         'unetr_use_input': unetr_use_input,  
+        'setr_interpolation_mode': setr_interpolation_mode,
     }
 
     # for backwards compatibility

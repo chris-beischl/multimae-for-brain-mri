@@ -426,7 +426,8 @@ class SegmenterOutputAdapter(nn.Module):
         drop_path_rate: float = 0.0,  # as MultiMAE
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
-        use_x_attn_block: bool = False,
+        # use_x_attn_block: bool = False,
+        attn_type: str = None, 
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
@@ -450,7 +451,8 @@ class SegmenterOutputAdapter(nn.Module):
         self.depth = depth
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
-        self.use_x_attn_block = use_x_attn_block
+        # self.use_x_attn_block = use_x_attn_block
+        self.attn_type = attn_type
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
@@ -487,7 +489,8 @@ class SegmenterOutputAdapter(nn.Module):
             drop_path_rate=drop_path_rate,
             attn_drop_rate=attn_drop_rate,
             norm_layer=norm_layer,
-            use_x_attn_block=use_x_attn_block,
+            # use_x_attn_block=use_x_attn_block,
+            attn_type=attn_type, 
             num_learnable_tokens=out_channels,
             has_learnable_embed=has_learnable_embed,
             pos_embed_type=pos_embed_type,
@@ -608,12 +611,14 @@ class SETROutputAdapter(nn.Module):
         drop_path_rate: float = 0.0,  # as MultiMAE
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
-        use_x_attn_block: bool = False,
+        # use_x_attn_block: bool = False,
+        attn_type: str = None, 
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
+        setr_interpolation_mode: str = "nearest",
         *args,
         **kwargs,
     ):
@@ -631,13 +636,15 @@ class SETROutputAdapter(nn.Module):
         self.depth = depth
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
-        self.use_x_attn_block = use_x_attn_block
+        # self.use_x_attn_block = use_x_attn_block
+        self.attn_type = attn_type 
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
         )
+        self.setr_interpolation_mode = setr_interpolation_mode
 
         self.spatial_output_adapter = SpatialOutputAdapter(
             out_channels=out_channels,
@@ -652,7 +659,8 @@ class SETROutputAdapter(nn.Module):
             drop_path_rate=drop_path_rate,
             attn_drop_rate=attn_drop_rate,
             norm_layer=norm_layer,
-            use_x_attn_block=use_x_attn_block,
+            # use_x_attn_block=use_x_attn_block,
+            attn_type=attn_type,
             num_learnable_tokens=num_learnable_tokens,
             has_learnable_embed=has_learnable_embed,
             pos_embed_type=pos_embed_type,
@@ -758,7 +766,7 @@ class SETROutputAdapter(nn.Module):
 
         for module in self.setr_decoder:
             x = module(x)
-            x = torch.functional.F.interpolate(x, scale_factor=2)
+            x = torch.functional.F.interpolate(x, scale_factor=2, mode=self.setr_interpolation_mode)
 
         x = patchify(x, self.patch_size)
         if perm_idx is not None: 
@@ -783,7 +791,8 @@ class ConvSpatialOutputAdapter(nn.Module):
         drop_path_rate: float = 0.0,  # as MultiMAE
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
-        use_x_attn_block: bool = False,
+        # use_x_attn_block: bool = False,
+        attn_type: str = None, 
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
@@ -809,7 +818,8 @@ class ConvSpatialOutputAdapter(nn.Module):
         self.depth = depth
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
-        self.use_x_attn_block = use_x_attn_block
+        # self.use_x_attn_block = use_x_attn_block
+        self.attn_type = attn_type
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
@@ -830,7 +840,8 @@ class ConvSpatialOutputAdapter(nn.Module):
             drop_path_rate=drop_path_rate,
             attn_drop_rate=attn_drop_rate,
             norm_layer=norm_layer,
-            use_x_attn_block=use_x_attn_block,
+            # use_x_attn_block=use_x_attn_block,
+            attn_type=attn_type,
             num_learnable_tokens=num_learnable_tokens,
             has_learnable_embed=has_learnable_embed,
             pos_embed_type=pos_embed_type,
@@ -896,7 +907,8 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         drop_path_rate: float = 0.0,  # as MultiMAE
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
-        use_x_attn_block: bool = False,
+        # use_x_attn_block: bool = False,
+        attn_type: str = None,
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
@@ -922,7 +934,8 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         self.depth = depth
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
-        self.use_x_attn_block = use_x_attn_block
+        # self.use_x_attn_block = use_x_attn_block
+        self.attn_type = attn_type
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
@@ -943,7 +956,8 @@ class PatchConvSpatialOutputAdapter(nn.Module):
             drop_path_rate=drop_path_rate,
             attn_drop_rate=attn_drop_rate,
             norm_layer=norm_layer,
-            use_x_attn_block=use_x_attn_block,
+            # use_x_attn_block=use_x_attn_block,
+            attn_type=attn_type,
             num_learnable_tokens=num_learnable_tokens,
             has_learnable_embed=has_learnable_embed,
             pos_embed_type=pos_embed_type,
@@ -1244,7 +1258,8 @@ class UNETROutputAdapter(nn.Module):
         drop_path_rate: float = 0.0,  # as MultiMAE
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
-        use_x_attn_block: bool = False,
+        # use_x_attn_block: bool = False,
+        attn_type: str = None,
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
@@ -1273,7 +1288,8 @@ class UNETROutputAdapter(nn.Module):
         self.drop_path_rate = drop_path_rate
         self.attn_drop_rate = attn_drop_rate
         self.norm_layer = norm_layer
-        self.use_x_attn_block = use_x_attn_block
+        # self.use_x_attn_block = use_x_attn_block
+        self.attn_type = attn_type
         self.has_learnable_embed = has_learnable_embed
         self.num_learnable_tokens = num_learnable_tokens
         self.pos_embed_type = pos_embed_type
@@ -1321,7 +1337,8 @@ class UNETROutputAdapter(nn.Module):
                     drop_path_rate=self.drop_path_rate,
                     attn_drop_rate=self.attn_drop_rate,
                     norm_layer=self.norm_layer,
-                    use_x_attn_block=self.use_x_attn_block,
+                    # use_x_attn_block=self.use_x_attn_block,
+                    attn_type=self.attn_type,
                     num_learnable_tokens=self.num_learnable_tokens,
                     has_learnable_embed=self.has_learnable_embed,
                     pos_embed_type=self.pos_embed_type,
