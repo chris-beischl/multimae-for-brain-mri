@@ -1,0 +1,23 @@
+ScaleIntensityRangePercentilesd: 
+  keys: "images"
+  lower: 0.5
+  upper: 99.5
+  b_min: -1 
+  b_max: 1
+  clip: True
+  relative: False
+  channel_wise: True
+CenterSpatialCropd: 
+  keys: [images, seg, synthseg, synthseg_coarse] 
+  allow_missing_keys: True
+  roi_size: [160,176, 144]
+SpatialCropd: 
+  keys: [images, seg, synthseg, synthseg_coarse] 
+  allow_missing_keys: True
+  roi_center: [100, 100, 100]
+  roi_size: [40, 44, 36]
+  # roi_start: [160, 120, 113]
+  # roi_end: [200, 164, 149]
+ConvertBraTSClassesToMultiLabelsd:
+  keys:
+  - seg
