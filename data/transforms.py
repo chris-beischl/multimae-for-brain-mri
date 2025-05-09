@@ -12,10 +12,11 @@ from torch import (
     logical_and as torch_logical_and,
     where as torch_where
 )
-from typing import List, Union
+from typing import List, Union, Sequence
 from monai.data import MetaTensor
 from monai.config import KeysCollection
 from monai.transforms import *
+from omegaconf import ListConfig
 from copy import deepcopy
 
 class CropToMask(MapTransform):
@@ -391,6 +392,60 @@ class ResizeWithPadOrCropd(ResizeWithPadOrCropd):
         data = super().__call__(data, lazy=lazy)
         return data
     
+class SpatialCropd(SpatialCropd):
+    def __init__(
+        self,
+        keys: KeysCollection,
+        roi_center: Sequence[int] | int | None = None,
+        roi_size: Sequence[int] | int | None = None,
+        roi_start: Sequence[int] | int | None = None,
+        roi_end: Sequence[int] | int | None = None,
+        roi_slices: Sequence[slice] | None = None,
+        allow_missing_keys: bool = False,
+        lazy: bool = False,
+    ) -> None:
+        if roi_center is not None and isinstance(roi_center, ListConfig): 
+            roi_center = list(roi_center)
+        if roi_size is not None and isinstance(roi_size, ListConfig):
+            roi_size = list(roi_size)
+        if roi_start is not None and isinstance(roi_start, ListConfig):
+            roi_start = list(roi_start)
+        if roi_end is not None and isinstance(roi_end, ListConfig):
+            roi_end = list(roi_end)
+        if roi_slices is not None and isinstance(roi_slices, ListConfig):
+            roi_slices = list(roi_slices)
+        super().__init__(
+            keys,
+            roi_center=roi_center,
+            roi_size=roi_size,
+            roi_start=roi_start,
+            roi_end=roi_end,
+            roi_slices=roi_slices,
+            allow_missing_keys=allow_missing_keys,
+            lazy=lazy,
+        )
+
+    def __call__(self, data, lazy: bool | None = None):
+        data = super().__call__(data, lazy=lazy)
+        # no need to iterate, all keys will be cropped the same way
+        # key = self.first_key(data)
+        # slices = self.cropper._slices
+        slices = self.cropper.slices
+        crop_start = Tensor([s.start for s in slices])
+        crop_end = Tensor([s.stop for s in slices])
+        for key in self.key_iterator(data):
+            if f"{key}_crop_start" in data: # if we stack random cropping after a center or foreground crop, we need to adjust the crop_start and crop_end 
+                prev_crop_start = data[f"{key}_crop_start"]
+                # print(f"{prev_crop_start=}")
+                data[f"{key}_crop_end"] = prev_crop_start + crop_end
+                data[f"{key}_crop_start"] = prev_crop_start + crop_start
+            else:
+                data[f"{key}_crop_start"] = crop_start
+                data[f"{key}_crop_end"] = crop_end
+            # print(data[f"{key}_crop_start"])
+            # print(data[f"{key}_crop_end"])
+        return data
+
 class RandSpatialCropd(RandSpatialCropd):
     def __call__(self, data, lazy: bool | None = None):
         data = super().__call__(data, lazy=lazy)
