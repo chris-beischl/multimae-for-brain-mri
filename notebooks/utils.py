@@ -97,6 +97,13 @@ def load_loaders(
 
     print(cfg.datasets)
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(cfg)
+    # print(test_transforms.transforms)
+    print('train_transforms:')
+    for t in train_transforms.transforms:
+        print(t)
+    print('test_transforms:')
+    for t in test_transforms.transforms:
+        print(t)
     train_loader, val_loader, test_loader = get_dataloaders(
         cfg, train_val_data, test_data, train_transforms, test_transforms
     )
@@ -174,6 +181,7 @@ def visualize(
     slice: int = None,
     seg_key: str = None,
     label_remapper = None, 
+    reconstructed_name: str = "reconstructed_patches"
 ):
     has_batch = batch is not None
     has_pred = pred is not None
@@ -205,7 +213,7 @@ def visualize(
         if output_tasks is None:
             output_tasks = ["t1", "t1c", "t2", "fla", "seg"]
             output_tasks = [
-                t for t in output_tasks if t in pred["reconstructed_patches"].keys()
+                t for t in output_tasks if t in pred[reconstructed_name].keys()
             ]
         input_tasks = ["t1", "t1c", "t2", "fla", "seg"]
         input_tasks = [t for t in input_tasks if t in pred["selected_patches"].keys()]
@@ -244,8 +252,17 @@ def visualize(
         ].shape[-1]
 
     # if no slice is specified, we use the middle slice
-    slice = n_slices // 2 if slice is None else slice % n_slices
-
+    if slice is None: 
+       slice = n_slices // 2
+    elif isinstance(slice, float):
+        assert 0 <= slice <= 1, f"Slice must be between 0 and 1. Is {slice}."
+        slice = int(slice * n_slices)
+    else: 
+        assert isinstance(slice, int), f"Slice must be an int or a float. Is {slice}."
+        # assert 0 <= slice < n_slices, f"Slice must be between 0 and {n_slices - 1}. Is {slice}."
+        # if slice is provided, we use the slice modulo the number of slices
+        # to avoid out of bounds errors
+        slice = slice % n_slices
     fig, axs = plt.subplots(y_elem, x_elem, figsize=(5 * x_elem, 5 * y_elem))
 
     # iterate over all tasks: 
@@ -299,9 +316,13 @@ def visualize(
                 # if the task is a segmentation task, we set the vmin and vmax
                 # to the number of classes
                 if task == seg_key:
-                    img = torch.argmax(img, dim=-4, keepdim=True)
+                    if img.shape[-4] > 1 and label_remapper is not None: 
+                        # img = img.sigmoid() > 0.5
+                        img = label_remapper(img[None, ...])
+                    # img = torch.argmax(img, dim=-4, keepdim=True)
                     vmin = 0
-                    vmax = pred["reconstructed_patches"][task].shape[-4] - 1
+                    # vmax = pred[reconstructed_name][task].shape[-4] - 1
+                    vmax = pred[reconstructed_name][task].shape[-4]
                 img_slice = img[0, ..., slice].detach().cpu().numpy()
                 ax.set_ylabel(task)
                 ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
@@ -318,7 +339,7 @@ def visualize(
                 if mode == "vertical"
                 else axs[1 + 1 * has_batch, i]
             )
-            img = pred["reconstructed_patches"][task][sample_idx]
+            img = pred[reconstructed_name][task][sample_idx]
             vmin, vmax = -1, 1
             # vmin, vmax = None, None
             
