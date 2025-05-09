@@ -45,6 +45,11 @@ class SlidingWindowInferer(torch.nn.Module):
             # y = self.merger(y, loc)
 
 
+def split_seg_from_imgs(data, seg_type, seg_channels): 
+    data[seg_type] = data["images"][:, -seg_channels: ]
+    data["images"] = data["images"][:, :-seg_channels] 
+    return data
+
 class MultiMAESlidingWindowInferer(SlidingWindowInferer):
     def __init__(
         self,
@@ -59,6 +64,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         pad_value=0,
         return_patches: bool = False,
         device=None,
+        seg_channels: int = 1, 
         *args,
         **kwargs
     ):
@@ -77,11 +83,27 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         self.patch_size = patch_size
         self.return_patches = return_patches
         self.device = device
+        
+        self.seg_channels = seg_channels
+
+        self.split_seg_from_imgs = transforms.Compose([
+            transforms.Lambda(
+                func= lambda data: split_seg_from_imgs(data, seg_type, seg_channels)
+            ),
+        ])
+
+        input_tasks_no_seg = [task for task in input_tasks if task != seg_type]
 
         self.split_imgs = transforms.Compose(
             [
+                # transforms.Lambda(
+                #     func= lambda data: {
+                #         seg_type: data["images"][:, -seg_channels: ], "images": data["images"][:, :-seg_channels]
+                #     }
+                # ),
                 transforms.SplitDimd(
-                    keys="images", output_postfixes=input_tasks, dim=1, update_meta=True
+                    # keys="images", output_postfixes=input_tasks, dim=1, update_meta=True
+                    keys="images", output_postfixes=input_tasks_no_seg, dim=1, update_meta=True
                 ),
                 transforms.DeleteItemsd(
                     keys=[
@@ -100,10 +122,11 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         # need to merge everything because splitter can work on one image at a time
         img = batch["images"]
 
-        if "self.seg_type" in batch:
+        if self.seg_type is not None and self.seg_type in batch:
             seg = batch[self.seg_type]
             img = torch.cat([img, seg], dim=1)
 
+        seg_merged_shape = (img.shape[0], self.seg_channels) + img.shape[-3:] 
         merged_shape = (img.shape[0], 1) + img.shape[-3:]
 
         outputs = []
@@ -126,9 +149,12 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
                 "crop_start": images_crop_start,
                 "crop_end": images_crop_end,
             }
+            if self.seg_type in batch: 
+                split_batch = self.split_seg_from_imgs(split_batch)
             split_batch = self.split_imgs(split_batch)
             
             outputs.append(
+                # predictor.infer(split_batch)
                 predictor.forward(
                     split_batch, return_as_image=True, return_as_dict=True
                 )
@@ -144,8 +170,8 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         
         for task in self.input_tasks:
             sel_merger = AvgMerger(
-                merged_shape=merged_shape,
-                cropped_shape=merged_shape,
+                merged_shape=seg_merged_shape if task==self.seg_type else merged_shape,
+                cropped_shape=seg_merged_shape if task==self.seg_type else merged_shape,
                 device=self.device,
             )
             for idx, output in enumerate(outputs):
