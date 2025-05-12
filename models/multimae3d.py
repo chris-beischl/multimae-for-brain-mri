@@ -442,10 +442,12 @@ class MultiMAE3D(torch.nn.Module):
 
             reconstructed_patches[task] = output_patches
 
+        # if return_as_image is true, unshuffle and unpatchify the selected
+        # nput patches with zeros for masked patches
         if return_as_image:
             for task in selected_patches:
+                # masked_patches can also be empty but has an entry in the dict
                 if task in masked_patches:
-                    # print(f"{task} in masked_patches")
                     patches = torch.cat(
                         [
                             selected_patches[task],
@@ -454,7 +456,6 @@ class MultiMAE3D(torch.nn.Module):
                         dim=1,
                     )
                     patches = unshuffle_patches(patches, perm_indices[task])
-                    # patches = unpatchify(patches, self.img_size, self.patch_size)
                     patches = unpatchify(patches, input_img_size, self.patch_size)
                     selected_patches[task] = (
                         patches  # overwrite selected patches with full size image of selected and masked (zeros)
@@ -568,7 +569,7 @@ def instantiate_input_adapters(
     
     input_adapters = []
     for task in input_tasks:
-        task_in_channels = cfg.model.model_params.num_seg_classes if (task == 'seg') and ('multilabel' in training_type) else in_channels
+        task_in_channels = cfg.model.model_params.num_seg_classes if (task == 'seg') and (('multilabel' in training_type) or cfg.model.model_params.get('multilabel', False)) else in_channels
         adapter = PatchedInputAdapter(
             task_in_channels,
             img_size,

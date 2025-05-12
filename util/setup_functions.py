@@ -65,6 +65,7 @@ def init_trainer(cfg):
     from util.classification_trainer import MultiMAEClassificationTrainer, ClassificationTrainer
     from util.contrastive_autoencoder_trainer import ContrastiveMultiMAETrainer
     from util.segmentation_trainer import MultiMAESegmentationTrainer
+    from util.modular_trainer import MAEModularTrainer
     available_trainer = {
         "autoencoder": MultiMAETrainer,
         "contrastive_autoencoder": ContrastiveMultiMAETrainer,
@@ -73,6 +74,7 @@ def init_trainer(cfg):
         "classifier": MultiMAEClassificationTrainer,
         "baseline_classifier": ClassificationTrainer,
         "multilabel_autoencoder": MultiMAETrainer,
+        "modular": MAEModularTrainer, 
     }
     
     training_type = get_training_type(cfg)

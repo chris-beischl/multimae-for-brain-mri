@@ -7,7 +7,7 @@ from pathlib import Path
 from hydra.core.config_store import ConfigStore
 from dataclasses import dataclass, field
 from omegaconf import MISSING
-from typing import Any, List, Optional, Union
+from typing import Any, List, Optional, Union, Dict
 
 class TrainingType(Enum):
     autoencoder = 0
@@ -18,6 +18,11 @@ class TrainingType(Enum):
     multilabel_segmentation = 5
     contrastive_autoencoder = 6
     multilabel_autoencoder = 7
+    modular = 8
+
+@dataclass
+class TaskConfig: 
+    type: Optional[List[dict[str, Any]]] = None
 
 @dataclass
 class GeneralConfig:
@@ -29,6 +34,7 @@ class GeneralConfig:
     log_pth: Path = Path("./logs")
     run_id: Optional[str] = None
     training_type: TrainingType = TrainingType.autoencoder # training_type: str = "autoencoder"
+    # tasks: Optional[TaskConfig] = None
 
 
 # @dataclass
@@ -135,6 +141,7 @@ class TrainParamsConfig:
     gradient_clip_algorithm: str ="norm"
     profiler: Optional[str] = None
     freeze_weights: Optional[List[str]] = None 
+    tasks: Optional[TaskConfig] = None
     
 @dataclass
 class TestParamsConfig:

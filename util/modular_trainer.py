@@ -1,0 +1,430 @@
+import torch
+import pytorch_lightning as pl
+from random import randint
+import matplotlib.pyplot as plt
+
+# for MultiMAEBaseTrainer
+# from models import create_multimae, calc_patchified_dim, interpolate_pos_embed
+from util import modular_tasks
+
+from models import (
+    create_multimae,
+    unshuffle_patches,
+    unpatchify,
+    interpolate_pos_embed,
+    MultiMAE3D,
+    PatchedInputAdapter,
+    SpatialOutputAdapter,
+    calc_patchified_dim,
+    patchify,
+    shuffle_patches,
+)
+
+"""
+Modular Trainer: 
+- for each task in a task list, a new TaskModule is created
+- each TaskModule has its own loss function, forward function, metrics, 
+    visualization, etc.
+- optimizer and scheduler are shared across all TaskModules by the 
+    ModularTrainer
+- the ModularTrainer is responsible for training, validation, and testing, 
+    running the forward step to the model, and then iterates over the 
+    TaskModules to compute loss, metrics, ... 
+- at init the ModularTrainer creates a list of TaskModules
+"""
+
+
+class ModularTrainer(pl.LightningModule):
+    def __init__(self, cfg, **kwargs):
+        super().__init__()
+        self.cfg = cfg
+
+        self.task_modules = {}
+
+    def configure_optimizers(self) -> dict:
+        """Configure the optimizer for your classifier."""
+
+        self.optimizer = [
+            getattr(torch.optim, name)(self.parameters(), **values)
+            for name, values in self.cfg.training.optimizer.items()
+        ][
+            0
+        ]  # get the class from the name
+        if self.cfg.training.scheduler is not None:
+            self.scheduler_constructor = [
+                lambda x: getattr(torch.optim.lr_scheduler, name)(x, **values)
+                for name, values in self.cfg.training.scheduler.items()
+            ][0]
+            self.scheduler = self.scheduler_constructor(self.optimizer)
+            scheduler_dict = {
+                "scheduler": self.scheduler,
+                **self.cfg.training.monitoring,  # for monitor and frequency params
+            }
+            return {"optimizer": self.optimizer, "lr_scheduler": scheduler_dict}
+        else:
+            self.scheduler_constructor = None
+            return self.optimizer
+
+
+class MAEModularTrainer(ModularTrainer):
+    def __init__(self, cfg, **kwargs):
+        super().__init__(cfg)
+        self.kwargs = kwargs
+
+        self.input_tasks = (
+            cfg.model.model_params.input_tasks
+            if "input_tasks" in cfg.model.model_params
+            else cfg.datasets.sequences_to_use
+        )
+        self.output_tasks = (
+            cfg.model.model_params.output_tasks
+            if "output_tasks" in cfg.model.model_params
+            else cfg.datasets.sequences_to_use
+        )
+        print(f"{self.input_tasks=}")
+        print(f"{self.output_tasks=}")
+
+        self._get_model()
+        self._get_task_types()
+        self._get_task_loss_cfg()
+        self._get_task_loss_weights()
+        self._get_task_modules()
+
+        # for task, task_module in self.task_modules.items():
+        #     print(task)
+        #     for name, metric in task_module.metrics.items():
+        #         print(f"{name=}, {metric.device=}")
+
+    def _get_task_types(self):
+        # create a task module for each task
+        self.task_types = {
+            task: t
+            for task_type in self.cfg.training.tasks.type
+            for task, t in task_type.items()
+        }
+
+        # only keep tasks that are in the output_tasks:
+        self.task_types = {
+            task: t for task, t in self.task_types.items() if task in self.output_tasks
+        }
+
+    def _get_task_loss_cfg(self):
+        tasks = list(self.task_types.keys())
+        losses = list(self.cfg.training.loss.loss_instances)
+        # assert that the number of tasks and losses are the same
+        assert len(tasks) == len(losses), "Number of tasks and losses must be the same"
+        self.task_loss_cfg = dict(zip(tasks, losses))
+
+    def _get_task_loss_weights(self):
+        tasks = list(self.task_types.keys())
+        loss_cfg = self.cfg.training.loss
+        loss_weights = getattr(loss_cfg, "loss_weights", 1.0)
+
+        # if loss_weight is not defined, set it to 1.0
+        if loss_weights is None:
+            loss_weights = [1.0]
+
+        if len(loss_weights) == 1:
+            loss_weights = [loss_weights[0] for _ in range(len(tasks))]
+
+        assert len(tasks) == len(
+            loss_weights
+        ), "Number of tasks and loss weights must be the same"
+        loss_weights = dict(zip(tasks, loss_weights))
+        self.task_loss_weights = loss_weights
+
+    def _get_task_modules(self):
+        # create a task module for each task
+        self.task_modules = {
+            task: getattr(modular_tasks, t)(
+                self.cfg,
+                task=task,
+                loss_cfg=self.task_loss_cfg[task],
+                model=self.model,
+                **self.kwargs,
+            )
+            for task, t in self.task_types.items()
+        }
+
+    def _get_model(self):
+        self.model = create_multimae(self.cfg, **self.cfg.model.model_params)
+
+    def infere(self, batch):
+        return self.model(batch, return_as_image=True, return_as_dict=True)
+
+    def _training_loss(self, outputs: dict, batch: dict) -> tuple:
+        # print(f"{self.device=}")
+        # compute total weighted loss
+        loss_vals = {}
+        total_loss = torch.tensor(0, dtype=torch.float32)  # .to(inputs[0][0].device)
+        for task, task_module in self.task_modules.items():
+            loss_val = task_module._training_loss(outputs, batch)
+            total_loss = total_loss + (self.task_loss_weights[task] * loss_val)
+            loss_vals[task] = loss_val.detach()
+        return total_loss, loss_vals
+
+    # =========================================================================
+    # Training
+    def training_step(self, batch: dict, batch_idx: int) -> dict:
+        outputs = self.model(
+            batch, return_as_image=False, return_as_dict=True
+        )  # patch space okay for training
+        first_task = list(self.task_modules.keys())[0]
+        batch_size = outputs["reconstructed_patches"][first_task].shape[0]
+
+        total_loss, loss_vals = self._training_loss(outputs, batch)
+        for task, loss_val in loss_vals.items():
+            self.log(
+                f"loss/train/{task}",
+                loss_val,
+                on_step=False,
+                on_epoch=True,
+                sync_dist=True,
+                batch_size=batch_size,
+            )
+        self.log(
+            "loss/train",
+            total_loss,
+            on_step=False,
+            on_epoch=True,
+            sync_dist=True,
+            batch_size=batch_size,
+        )
+
+        return total_loss
+
+    # =========================================================================
+    # Validation
+    def on_validation_epoch_start(self) -> None:
+
+        self.random_batch_idx = randint(0, len(self.trainer.val_dataloaders[0]) - 1)
+        self.random_idx = randint(0, self.trainer.val_dataloaders[0].batch_size - 1)
+
+    def validation_step(self, batch: dict, batch_idx: int) -> dict:
+        outputs = self.infere(batch)  # val metrics are calculated in image space
+        # reconstructed = outputs[-1]
+        first_task = list(self.task_modules.keys())[0]
+        batch_size = outputs["reconstructed_patches"][first_task].shape[0]
+
+        # Compute validation metrics if nth epoch
+        if (self.trainer.current_epoch + 1) % (
+            self.trainer.check_val_every_n_epoch
+            * self.cfg.training.log_metrics_every_nth_val
+        ) == 0:
+            for task, task_module in self.task_modules.items():
+                task_metrics = task_module.comp_metrics(outputs, batch)
+                for name, metric_value in task_metrics.items():
+                    self.log(
+                        f"val/{name}/{task}",
+                        metric_value,
+                        on_epoch=True,
+                        sync_dist=True,
+                        batch_size=batch_size,
+                    )
+
+        # Compute validation loss
+        total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
+        for task, task_module in self.task_modules.items():
+            pred = outputs["reconstructed_patches"][task]
+            target = batch[task]
+            loss_val = task_module.loss(pred, target)
+            total_loss += loss_val * self.task_loss_weights[task]
+            self.log(
+                f"loss/val/{task}",
+                loss_val,
+                on_step=False,
+                on_epoch=True,
+                sync_dist=True,
+                batch_size=batch_size,
+            )
+        self.log(
+            "loss/val",
+            total_loss,
+            on_step=False,
+            on_epoch=True,
+            sync_dist=True,
+            batch_size=batch_size,
+        )
+
+        # return randomly chosen batch and predictions for visualization
+        if batch_idx == self.random_batch_idx:
+            selected_with_masked = outputs["selected_patches"]
+            return batch, selected_with_masked, outputs["reconstructed_patches"]
+
+    def validation_epoch_end(self, outputs) -> None:
+        # log here on one gpu only
+        # log visualization if n-th epoch
+        if self.trainer.is_global_zero:
+            if (self.trainer.current_epoch + 1) % (
+                self.trainer.check_val_every_n_epoch
+                * self.cfg.training.log_images_every_nth_val
+            ) == 0:
+                batch, inputs, outputs = outputs[0]
+                fig = self.visualize(batch, inputs, outputs)
+
+                if self.logger:
+                    self.logger.log_image(key="reconstructions", images=[fig])
+
+    def on_test_epoch_start(self) -> None:
+        self.test_random_batch_idx = randint(
+            0, len(self.trainer.test_dataloaders[0]) - 1
+        )
+        self.test_random_idx = randint(
+            0, self.trainer.test_dataloaders[0].batch_size - 1
+        )
+
+    def test_step(self, batch: dict, batch_idx: int) -> dict:
+        outputs = self.infere(batch)  # val metrics are calculated in image space
+        # reconstructed = outputs[-1]
+        first_task = list(self.task_modules.keys())[0]
+        batch_size = outputs["reconstructed_patches"][first_task].shape[0]
+
+        # Compute validation metrics if nth epoch
+        for task, task_module in self.task_modules.items():
+            task_metrics = task_module.comp_metrics(outputs, batch)
+            for name, metric_value in task_metrics.items():
+                self.log(
+                    f"test/{name}/{task}",
+                    metric_value,
+                    on_epoch=True,
+                    sync_dist=True,
+                    batch_size=batch_size,
+                )
+
+        # Compute validation loss
+        total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
+        for task, task_module in self.task_modules.items():
+            pred = outputs["reconstructed_patches"][task]
+            target = batch[task]
+            loss_val = task_module.loss(pred, target)
+            total_loss += loss_val * self.task_loss_weights[task]
+            self.log(
+                f"loss/test/{task}",
+                loss_val,
+                on_step=False,
+                on_epoch=True,
+                sync_dist=True,
+                batch_size=batch_size,
+            )
+        self.log(
+            "loss/test",
+            total_loss,
+            on_step=False,
+            on_epoch=True,
+            sync_dist=True,
+            batch_size=batch_size,
+        )
+
+        if batch_idx == self.test_random_batch_idx:
+            self.visualize(
+                batch, outputs["selected_patches"], outputs["reconstructed_patches"]
+            )
+
+    def visualize(self, batch, inputs, outputs):
+        # combine tasks in input and output tasks:
+        all_tasks = list(set(self.input_tasks + self.output_tasks))
+        n_tasks = len(all_tasks)
+        fig, axs = plt.subplots(n_tasks, 3, figsize=(5 * 3, 5 * n_tasks))
+
+        for task_idx, task in enumerate(all_tasks):
+            if task in batch and not task in self.task_modules:
+                batch_ax = axs[task_idx, 0]
+                input_ax = axs[task_idx, 1]
+                batch_ax.imshow(
+                    batch[task][self.random_idx, 0, ..., 0].detach().cpu(),
+                    cmap="viridis",
+                    vmin=-1,
+                    vmax=1,
+                )
+                batch_ax.set_title(f"ground truth - {task}")
+                input_ax.imshow(
+                    inputs[task][self.random_idx, 0, ..., 0].detach().cpu(),
+                    cmap="viridis",
+                    vmin=-1,
+                    vmax=1,
+                )
+                batch_ax.set_title(f"input - {task}")
+            else:
+                axs[task_idx, :] = self.task_modules[task].visualize(
+                    batch, inputs, outputs, self.random_idx, axs[task_idx]
+                )
+
+        # print(all_tasks)
+        return fig
+
+    def load_model_checkpoints(
+        self, checkpoint_path: str, load_input_adapters=None, load_output_adapters=None
+    ):
+
+        map_location = None if torch.cuda.is_available() else torch.device("cpu")
+
+        state_dict = self.state_dict()
+        model_patchified_dim = self.model.patchified_dim
+
+        checkpoint = torch.load(
+            checkpoint_path, map_location=map_location, weights_only=False
+        )
+        checkpoint_state_dict = checkpoint["state_dict"]
+        checkpoint_model_img_size = checkpoint["hyper_parameters"]["model"][
+            "model_params"
+        ]["img_size"]
+        checkpoint_model_patch_size = checkpoint["hyper_parameters"]["model"][
+            "model_params"
+        ]["patch_size"]
+        checkpoint_patchified_dim = calc_patchified_dim(
+            checkpoint_model_img_size, checkpoint_model_patch_size
+        )
+
+        def check_and_interpolate_pos_embed(pos_embed):
+            if not model_patchified_dim == checkpoint_patchified_dim:
+                pos_embed = interpolate_pos_embed(
+                    pos_embed, checkpoint_patchified_dim, model_patchified_dim
+                )
+            return pos_embed
+
+        exclude_loading = ["pos_embed", "loss"]
+        exclude_loading += [] if load_input_adapters is None else ["input_adapters"]
+        exclude_loading += [] if load_output_adapters is None else ["output_adapters"]
+
+        for key in checkpoint_state_dict.keys():
+            if not any([ex in key for ex in exclude_loading]):
+                state_dict[key] = checkpoint_state_dict[key]
+            elif ("input_adapters" in key) and (load_input_adapters is not None):
+                if any([adapter in key for adapter in load_input_adapters]):
+                    state_dict[key] = (
+                        check_and_interpolate_pos_embed(checkpoint_state_dict[key])
+                        if "pos_embed" in key
+                        else checkpoint_state_dict[key]
+                    )
+            elif ("output_adapters" in key) and (load_output_adapters is not None):
+                if any([adapter in key for adapter in load_output_adapters]):
+                    state_dict[key] = (
+                        check_and_interpolate_pos_embed(checkpoint_state_dict[key])
+                        if "pos_embed" in key
+                        else checkpoint_state_dict[key]
+                    )
+            elif "pos_embed" in key:
+                state_dict[key] = check_and_interpolate_pos_embed(
+                    checkpoint_state_dict[key]
+                )
+            elif "loss" in key:
+                continue
+            else:
+                raise ValueError(f"Key {key} not found in model state dict")
+
+        self.load_state_dict(state_dict)
+
+    def freeze_weights(self, parts: list):
+        # TODO: add more granular, e.g. which input_adapters and output_adapters
+        for part in parts:
+            if part == "input_adapters":
+                for param in self.model.input_adapters.parameters():
+                    param.requires_grad = False
+            if part == "input_pos_embed":
+                self.model.pos_embed.requires_grad = False
+            if part == "encoder":
+                for param in self.model.encoder.parameters():
+                    param.requires_grad = False
+            if part == "output_adapters":
+                for param in self.model.parameters():
+                    param.requires_grad = False

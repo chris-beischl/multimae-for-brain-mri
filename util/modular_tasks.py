@@ -1,0 +1,305 @@
+import pytorch_lightning as pl
+import torch
+
+from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
+from torchmetrics import MeanSquaredError
+from torchmetrics.segmentation import DiceScore, MeanIoU
+
+from einops import rearrange
+
+import loss
+from models import (
+    create_multimae,
+    unshuffle_patches,
+    unpatchify,
+    interpolate_pos_embed,
+    MultiMAE3D,
+    PatchedInputAdapter,
+    SpatialOutputAdapter,
+    calc_patchified_dim,
+    patchify,
+    shuffle_patches,
+)
+from data.transforms import MultiLabelsToBraTSClasses
+
+
+class MAEAutoencoderModule(pl.LightningModule):
+    def __init__(self, cfg, task, loss_cfg, model, **kwargs):
+        super().__init__()
+        self.task = task
+        self.cfg = cfg
+        self.loss_cfg = loss_cfg
+        self.model = model
+
+        self._get_loss()
+        self._get_metrics()
+
+    def _get_metrics(self):
+        self.metrics = torch.nn.ModuleDict(
+            {
+                "ssim": StructuralSimilarityIndexMeasure(data_range=1.0),
+                "psnr": PeakSignalNoiseRatio(data_range=1.0),
+                "mse": MeanSquaredError(),
+            }
+        )
+
+    def _get_loss(self):
+        self.loss = [getattr(loss, name)(**opt) for name, opt in self.loss_cfg.items()][
+            0
+        ]
+        self.only_masked_loss = self.cfg.model.get("only_masked_loss", False)
+
+    def _training_loss(self, outputs: dict, batch: dict) -> tuple:
+        task = self.task
+
+        selected_patches = outputs["selected_patches"]
+        masked_patches = outputs["masked_patches"]
+        perm_indices = outputs["perm_indices"]
+        reconstructed_patches = outputs["reconstructed_patches"]
+        reconstructed = reconstructed_patches[task]
+
+        if self.task in selected_patches.keys():
+            # if task is in input_task, we can compute the loss w.r.t. selected_patches
+            if self.only_masked_loss:
+                num_selected = selected_patches[task].shape[1]
+                reconstructed = reconstructed[:, num_selected:, ...]
+                target = masked_patches[task]
+            else:
+                target = torch.cat(
+                    [selected_patches[task], masked_patches[task]], dim=1
+                )
+
+            # do the entire seg part?
+        else:
+            # TODO: check for reconstruction_ratio < 1.0
+            # if task is NOT in input_task, we need to use the original batch to compute the loss
+            # and musst fully reconstruct the image
+            if reconstructed.shape[1] == self.model.num_patches:
+                # if all patches are reconstructed, transform to image space
+                # since there is no input, patches are not shuffled
+                reconstructed = unpatchify(
+                    reconstructed, self.model.img_size, self.model.patch_size
+                )
+                target = batch[task]
+            else:
+                reconstructed = rearrange(reconstructed, "b l c h w d -> (b l) c h w d")
+                target = patchify(batch[task], self.model.patch_size)
+                target = shuffle_patches(
+                    target,
+                    patch_size=self.model.patch_size,
+                    permutations=perm_indices[task],
+                )
+                raise NotImplementedError(
+                    "Patch-wise dice computation is not implemented yet"
+                )
+
+        return self.loss(reconstructed, target)
+
+    def comp_metrics(self, outputs, batch):
+        metric_results = {}
+        pred = outputs["reconstructed_patches"][self.task]
+        target = batch[self.task]
+        for name, metric in self.metrics.items():
+            if target.device != metric.device:
+                metric = metric.to(target.device)
+            metric_results[name] = metric(pred, target)
+        return metric_results
+
+    def visualize(self, batch, input, output, random_idx, axs):
+        batch_ax, input_ax, pred_ax = axs[0], axs[1], axs[2]
+        n_slices = batch[self.task].shape[-1]
+        slice = n_slices // 2
+        random_idx = random_idx % batch[self.task].shape[0]
+
+        batch_ax.imshow(
+            batch[self.task][random_idx, 0, ..., slice].cpu().numpy(),
+            cmap="viridis",
+            vmin=-1,
+            vmax=1,
+        )
+        batch_ax.set_title(f"ground truth - {self.task}")
+
+        input_ax.imshow(
+            input[self.task][random_idx, 0, ..., slice].cpu().numpy(),
+            cmap="viridis",
+            vmin=-1,
+            vmax=1,
+        )
+        input_ax.set_title(f"input - {self.task}")
+
+        pred_ax.imshow(
+            output[self.task][random_idx, 0, ..., slice].cpu().numpy(),
+            cmap="viridis",
+            vmin=-1,
+            vmax=1,
+        )
+        pred_ax.set_title(f"pred - {self.task}")
+
+        return axs
+
+
+class MAESegmentationModule(pl.LightningModule):
+    def __init__(self, cfg, task, loss_cfg, model, multilabel: bool = False, **kwargs):
+        super().__init__()
+        self.task = task
+        self.cfg = cfg
+        self.loss_cfg = loss_cfg
+        self.num_seg_classes = cfg.model.model_params.num_seg_classes
+        self.model = model
+        
+        self.multilabel = multilabel
+        self.label_remapper = MultiLabelsToBraTSClasses()
+
+        self._get_loss()
+        self._get_metrics()
+
+    def _get_metrics(self):
+        self.metrics = torch.nn.ModuleDict(
+            {
+                "dice": DiceScore(
+                    num_classes=self.num_seg_classes,
+                    average="macro",
+                    input_format='one-hot' if self.multilabel else 'index'
+                ), 
+                "mIoU": MeanIoU(
+                    num_classes=self.num_seg_classes, 
+                    input_format='one-hot' if self.multilabel else 'index'
+                ), 
+                "dice-no-bg": DiceScore(
+                    num_classes=self.num_seg_classes,
+                    average="macro",
+                    input_format='one-hot' if self.multilabel else 'index', 
+                    include_background=False, 
+                ), 
+                "mIoU-no-bg": MeanIoU(
+                    num_classes=self.num_seg_classes, 
+                    input_format='one-hot' if self.multilabel else 'index', 
+                    include_background=False
+                )
+            }
+        )
+
+    def _get_loss(self):
+        self.loss = [getattr(loss, name)(**opt) for name, opt in self.loss_cfg.items()][
+            0
+        ]
+        self.only_masked_loss = self.cfg.model.get("only_masked_loss", False)
+
+    def _training_loss(self, outputs: dict, batch: dict) -> tuple:
+        task = self.task
+
+        selected_patches = outputs["selected_patches"]
+        masked_patches = outputs["masked_patches"]
+        perm_indices = outputs["perm_indices"]
+        reconstructed_patches = outputs["reconstructed_patches"]
+        reconstructed = reconstructed_patches[task]
+
+        # if task in selected_patches, its an autoencoder application of segmentaiton
+        # else it is a prediction task
+        if self.task in selected_patches.keys() and self.only_masked_loss:
+            # if task is in input_task, we can compute the loss w.r.t. selected_patches
+            # if self.only_masked_loss:
+            num_selected = selected_patches[task].shape[1]
+            reconstructed = reconstructed[:, num_selected:, ...]
+            target = masked_patches[task]
+
+        # prediction task
+        else:
+            # TODO: check for reconstruction_ratio < 1.0
+            # if task is NOT in input_task, we need to use the original batch to compute the loss
+            # and musst fully reconstruct the image
+            if reconstructed.shape[1] == self.model.num_patches:
+                # if all patches are reconstructed, transform to image space
+
+                # if the modality is segmentation and its also in the
+                # input_tasks, we need to unshuffle it first, otherwise
+                # the patches are not shuffled
+                if task in selected_patches:
+                    reconstructed = unshuffle_patches(reconstructed, perm_indices[task])
+                reconstructed = unpatchify(
+                    reconstructed, self.model.img_size, self.model.patch_size
+                )
+                target = batch[task]
+            else:
+                reconstructed = rearrange(reconstructed, "b l c h w d -> (b l) c h w d")
+                target = patchify(batch[task], self.model.patch_size)
+                target = shuffle_patches(
+                    target,
+                    patch_size=self.model.patch_size,
+                    permutations=perm_indices[task],
+                )
+                raise NotImplementedError(
+                    "Patch-wise dice computation is not implemented yet"
+                )
+
+        return self.loss(reconstructed, target)
+
+    def comp_metrics(self, outputs, batch):
+        pred = outputs["reconstructed_patches"][self.task].long()
+        target = batch[self.task].long()
+        metric_results = {}
+        pred = pred.sigmoid() > 0.5 if self.multilabel else pred.argmax(dim=1, keepdim=True)
+        # print(f"{target.shape=}")
+        # print(f"{pred.shape=}")
+
+        for name, metric in self.metrics.items():
+            if target.device != metric.device:
+                metric = metric.to(target.device)
+            metric_results[name] = metric(pred, target)
+        return metric_results
+
+    def visualize(self, batch, input, output, random_idx, axs):
+        batch_ax, input_ax, pred_ax = axs[0], axs[1], axs[2]
+        n_slices = batch[self.task].shape[-1]
+        slice = n_slices // 2
+        random_idx = random_idx % batch[self.task].shape[0]
+
+        ground_truth = batch[self.task]
+        input = input[self.task] if self.task in input else None
+        output = output[self.task]
+        if self.multilabel: 
+            ground_truth = self.label_remapper(ground_truth)
+            input = self.label_remapper(input) if input is not None else None
+            output = self.label_remapper(output.sigmoid() > 0.5)
+            ground_truth =  ground_truth[random_idx, ..., slice].cpu().numpy() 
+            input = input[random_idx, ..., slice].cpu().numpy() if input is not None else None
+            output = output[random_idx, ..., slice].cpu().numpy()
+            # print(output.shape)
+        else: 
+            ground_truth =  ground_truth[random_idx, 0, ..., slice].cpu().numpy() 
+            input = input[random_idx, 0, ..., slice].cpu().numpy() if input is not None else None
+            output = output.argmax(dim=1, keepdim=True)  
+            output = output[random_idx, 0, ..., slice].cpu().numpy()
+            
+        batch_ax.imshow(
+            ground_truth,
+            cmap="viridis",
+            vmin=0,
+            vmax=self.num_seg_classes,
+        )
+        batch_ax.set_title(f"ground truth - {self.task}")
+
+        if input is not None:
+            input_ax.imshow(
+                input,
+                cmap="viridis",
+                vmin=0,
+                vmax=self.num_seg_classes,
+            )
+            input_ax.set_title(f"input - {self.task}")
+        else: 
+            input_ax.set_title(f"no input - {self.task}")
+
+        pred_ax.imshow(
+            output,
+            cmap="viridis",
+            vmin=0,
+            vmax=self.num_seg_classes,
+        )
+        pred_ax.set_title(f"pred - {self.task}")
+
+        return axs
+
+class MAEMultilabelSegmentationModule(MAESegmentationModule):
+    def __init__(self, cfg, task, loss_cfg, model, **kwargs):
+        super().__init__(cfg, task, loss_cfg, model, multilabel=True)    
