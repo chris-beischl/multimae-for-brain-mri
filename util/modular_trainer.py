@@ -337,7 +337,8 @@ class MAEModularTrainer(ModularTrainer):
 
     def visualize(self, batch, inputs, outputs):
         # combine tasks in input and output tasks:
-        all_tasks = list(set(self.input_tasks + self.output_tasks))
+        # all_tasks = list(set(self.input_tasks + self.output_tasks))
+        all_tasks = list(self.input_tasks) + [task for task in self.output_tasks if task not in self.input_tasks]
         n_tasks = len(all_tasks)
         fig, axs = plt.subplots(n_tasks, 3, figsize=(5 * 3, 5 * n_tasks))
 
