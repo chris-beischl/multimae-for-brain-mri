@@ -16,7 +16,6 @@ from config import Config, load_config_store
 from omegaconf import OmegaConf
 from data import get_datasets, get_dataloaders
 from util import init_experiment, wandblogger, init_trainer
-from util.multimae_checkpoint import MultiMAECheckpoint
 
 print("finished importing.")
 os.environ["WANDB__SERVICE_WAIT"] = "1000"

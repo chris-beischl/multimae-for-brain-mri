@@ -1,6 +1,7 @@
+from random import randint
+
 import torch
 import pytorch_lightning as pl
-from random import randint
 import matplotlib.pyplot as plt
 
 # for MultiMAEBaseTrainer
@@ -40,6 +41,7 @@ class ModularTrainer(pl.LightningModule):
         self.cfg = cfg
 
         self.task_modules = {}
+        self.save_hyperparameters(cfg, ignore="model")
 
     def configure_optimizers(self) -> dict:
         """Configure the optimizer for your classifier."""
@@ -89,6 +91,7 @@ class MAEModularTrainer(ModularTrainer):
         self._get_task_loss_cfg()
         self._get_task_loss_weights()
         self._get_task_modules()
+        self._get_ignore_parameters()
 
         # for task, task_module in self.task_modules.items():
         #     print(task)
@@ -139,7 +142,7 @@ class MAEModularTrainer(ModularTrainer):
             task: getattr(modular_tasks, t)(
                 self.cfg,
                 task=task,
-                loss_cfg=self.task_loss_cfg[task],
+                loss_cfg=self.task_loss_cfg,
                 model=self.model,
                 **self.kwargs,
             )
@@ -148,6 +151,18 @@ class MAEModularTrainer(ModularTrainer):
 
     def _get_model(self):
         self.model = create_multimae(self.cfg, **self.cfg.model.model_params)
+
+    def _get_ignore_parameters(self): 
+        self.ignore_parameters = []
+        if self.cfg.model.model_params.encoder_pos_embed_type == 'global_sincos': 
+            print(f"ignore encoder_pos_embed for checkpoints to save space")
+            self.ignore_parameters.append('model.pos_embed')
+
+    def on_save_checkpoint(self, checkpoint):
+        # remove all parameters with key in self.ignore_parameters from 
+        # checkpoint dict: 
+        for key in self.ignore_parameters: 
+            del checkpoint['state_dict'][key]
 
     def infere(self, batch):
         return self.model(batch, return_as_image=True, return_as_dict=True)
@@ -158,7 +173,7 @@ class MAEModularTrainer(ModularTrainer):
         loss_vals = {}
         total_loss = torch.tensor(0, dtype=torch.float32)  # .to(inputs[0][0].device)
         for task, task_module in self.task_modules.items():
-            loss_val = task_module._training_loss(outputs, batch)
+            loss_val = task_module.comp_loss(outputs, batch)
             total_loss = total_loss + (self.task_loss_weights[task] * loss_val)
             loss_vals[task] = loss_val.detach()
         return total_loss, loss_vals

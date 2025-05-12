@@ -1,3 +1,5 @@
+from abc import abstractmethod
+
 import pytorch_lightning as pl
 import torch
 
@@ -22,17 +24,47 @@ from models import (
 )
 from data.transforms import MultiLabelsToBraTSClasses
 
-
-class MAEAutoencoderModule(pl.LightningModule):
-    def __init__(self, cfg, task, loss_cfg, model, **kwargs):
+class TaskModule(pl.LightningModule): 
+    def __init__(self, cfg, task, loss_cfg, model):
         super().__init__()
-        self.task = task
         self.cfg = cfg
-        self.loss_cfg = loss_cfg
+        self.task = task
+        self.loss_cfg = loss_cfg[task]
         self.model = model
-
+        
         self._get_loss()
         self._get_metrics()
+
+    @abstractmethod
+    def _get_loss(self): 
+        pass
+   
+    @abstractmethod
+    def _get_metrics(self): 
+        pass
+    
+    @abstractmethod
+    def comp_loss(self, outputs: dict, batch: dict) -> torch.tensor: 
+        pass 
+    
+    @abstractmethod
+    def comp_metrics(self, outputs: dict, batch: dict) -> dict:
+        pass
+
+    @abstractmethod
+    def visualize(self, batch, input, output, random_idx, axs):
+        pass
+    
+
+class MultiMAEAutoencoderModule(TaskModule):
+    def __init__(self, cfg, task, loss_cfg, model, **kwargs):
+        super().__init__(cfg, task, loss_cfg, model)
+
+    def _get_loss(self):
+        self.loss = [getattr(loss, name)(**opt) for name, opt in self.loss_cfg.items()][
+            0
+        ]
+        self.only_masked_loss = self.cfg.model.get("only_masked_loss", False)
 
     def _get_metrics(self):
         self.metrics = torch.nn.ModuleDict(
@@ -43,13 +75,7 @@ class MAEAutoencoderModule(pl.LightningModule):
             }
         )
 
-    def _get_loss(self):
-        self.loss = [getattr(loss, name)(**opt) for name, opt in self.loss_cfg.items()][
-            0
-        ]
-        self.only_masked_loss = self.cfg.model.get("only_masked_loss", False)
-
-    def _training_loss(self, outputs: dict, batch: dict) -> tuple:
+    def comp_loss(self, outputs: dict, batch: dict) -> torch.tensor:
         task = self.task
 
         selected_patches = outputs["selected_patches"]
@@ -138,20 +164,13 @@ class MAEAutoencoderModule(pl.LightningModule):
         return axs
 
 
-class MAESegmentationModule(pl.LightningModule):
+class MultiMAESegmentationModule(TaskModule):
     def __init__(self, cfg, task, loss_cfg, model, multilabel: bool = False, **kwargs):
-        super().__init__()
-        self.task = task
-        self.cfg = cfg
-        self.loss_cfg = loss_cfg
-        self.num_seg_classes = cfg.model.model_params.num_seg_classes
-        self.model = model
-        
         self.multilabel = multilabel
-        self.label_remapper = MultiLabelsToBraTSClasses()
-
-        self._get_loss()
-        self._get_metrics()
+        self.num_seg_classes = cfg.model.model_params.num_seg_classes
+        self.label_remapper = MultiLabelsToBraTSClasses() if multilabel else None
+        
+        super().__init__(cfg, task, loss_cfg, model)
 
     def _get_metrics(self):
         self.metrics = torch.nn.ModuleDict(
@@ -185,7 +204,7 @@ class MAESegmentationModule(pl.LightningModule):
         ]
         self.only_masked_loss = self.cfg.model.get("only_masked_loss", False)
 
-    def _training_loss(self, outputs: dict, batch: dict) -> tuple:
+    def comp_loss(self, outputs: dict, batch: dict) -> torch.tensor:
         task = self.task
 
         selected_patches = outputs["selected_patches"]
@@ -234,7 +253,7 @@ class MAESegmentationModule(pl.LightningModule):
 
         return self.loss(reconstructed, target)
 
-    def comp_metrics(self, outputs, batch):
+    def comp_metrics(self, outputs, batch) -> dict:
         pred = outputs["reconstructed_patches"][self.task].long()
         target = batch[self.task].long()
         metric_results = {}
@@ -300,6 +319,6 @@ class MAESegmentationModule(pl.LightningModule):
 
         return axs
 
-class MAEMultilabelSegmentationModule(MAESegmentationModule):
+class MultiMAEMultilabelSegmentationModule(MultiMAESegmentationModule):
     def __init__(self, cfg, task, loss_cfg, model, **kwargs):
         super().__init__(cfg, task, loss_cfg, model, multilabel=True)    

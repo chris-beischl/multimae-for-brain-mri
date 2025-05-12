@@ -2,4 +2,5 @@ from util.setup_functions import init_experiment, save_config, wandblogger
 from util.autoencoder_trainer import AutoEncoderTrainer, MultiMAETrainer
 from util.segmentation_trainer import MultiMAESegmentationTrainer
 from util.classification_trainer import MultiMAEClassificationTrainer, ClassificationTrainer
+from util.modular_trainer import ModularTrainer
 from util.setup_functions import init_trainer
