@@ -267,19 +267,30 @@ class MultiMAE3D(torch.nn.Module):
         else: 
             mask_ratio = self.mask_ratio if mask_ratio is None else mask_ratio
 
+
+        if leave_one_out: 
+            loo_key = sample_random_key(self.input_adapters)
+            selected_keys = [key for key in self.input_adapters.keys() if not key == loo_key]
+            # if isinstance(mask_ratio, float): 
+            #     mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
+            # mask_ratio[loo_key] = 1.0
+        else: 
+            selected_keys = list(self.input_adapters.keys())
+        
+        # this could be prettier, but for now I leve it at that     
         if use_dirichlet: 
             if isinstance(mask_ratio, dict): 
                 raise NotImplementedError
             dirichlet_alpha = self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
-            dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
-            mask_ratio = {k: dirichlet_mask_ratio[i] for i, k in enumerate(self.input_adapters.keys())}
+            # dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
+            dirichlet_mask_ratio = generate_dirichlet_masked(len(selected_keys), dirichlet_alpha, mask_ratio)
+            mask_ratio = {k: dirichlet_mask_ratio[i] for i, k in enumerate(selected_keys)}
         
         if leave_one_out: 
-            loo_key = sample_random_key(self.input_adapters)
             if isinstance(mask_ratio, float): 
                 mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
             mask_ratio[loo_key] = 1.0
-        
+            
         for task in self.input_adapters:
 
             # Patchify task
