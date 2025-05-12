@@ -272,6 +272,7 @@ class MultiMAESegmentationModule(TaskModule):
         n_slices = batch[self.task].shape[-1]
         slice = n_slices // 2
         random_idx = random_idx % batch[self.task].shape[0]
+        cmap = 'viridis' if self.num_seg_classes < 5 else 'tab20b'
 
         ground_truth = batch[self.task]
         input = input[self.task] if self.task in input else None
@@ -292,7 +293,7 @@ class MultiMAESegmentationModule(TaskModule):
             
         batch_ax.imshow(
             ground_truth,
-            cmap="viridis",
+            cmap=cmap,
             vmin=0,
             vmax=self.num_seg_classes,
         )
@@ -301,7 +302,7 @@ class MultiMAESegmentationModule(TaskModule):
         if input is not None:
             input_ax.imshow(
                 input,
-                cmap="viridis",
+                cmap=cmap,
                 vmin=0,
                 vmax=self.num_seg_classes,
             )
@@ -311,7 +312,7 @@ class MultiMAESegmentationModule(TaskModule):
 
         pred_ax.imshow(
             output,
-            cmap="viridis",
+            cmap=cmap,
             vmin=0,
             vmax=self.num_seg_classes,
         )
