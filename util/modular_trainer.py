@@ -371,16 +371,24 @@ class MAEModularTrainer(ModularTrainer):
     def load_model_checkpoints(
         self, checkpoint_path: str, load_input_adapters=None, load_output_adapters=None
     ):
-
+        
+        # tensors are loaded to the same device they were used in the 
+        # checkpoint, if cdda is available, otherwise to cpu
         map_location = None if torch.cuda.is_available() else torch.device("cpu")
 
+        # get the random initialized state_dict
         state_dict = self.state_dict()
         model_patchified_dim = self.model.patchified_dim
 
+        # load the checkpoint file 
         checkpoint = torch.load(
             checkpoint_path, map_location=map_location, weights_only=False
         )
+        
+        # extract state_dict from checkpoint file
         checkpoint_state_dict = checkpoint["state_dict"]
+
+        # get hyperparameters, needed for positional embedding interpolation 
         checkpoint_model_img_size = checkpoint["hyper_parameters"]["model"][
             "model_params"
         ]["img_size"]
@@ -398,20 +406,32 @@ class MAEModularTrainer(ModularTrainer):
                 )
             return pos_embed
 
+        # special loading procedures for those elements, are not automatically loaded
         exclude_loading = ["pos_embed", "loss"]
         exclude_loading += [] if load_input_adapters is None else ["input_adapters"]
         exclude_loading += [] if load_output_adapters is None else ["output_adapters"]
 
+        # iterate over checkpoint state dict and "insert" existing weights into 
+        # model state dict. Elements / Adapters that do not exist in the 
+        # checkpoint state dict are used unchanged randomly initialized.
         for key in checkpoint_state_dict.keys():
+            # if not in any special rules, just load checkpoint_state into 
+            # model state dict. 
             if not any([ex in key for ex in exclude_loading]):
                 state_dict[key] = checkpoint_state_dict[key]
+            # special rules for input adapters, if specified in 
+            # load_input_adapters
             elif ("input_adapters" in key) and (load_input_adapters is not None):
                 if any([adapter in key for adapter in load_input_adapters]):
+                    # as long as the adapter checkpoint is a subset of keys 
+                    # from the model checkpoint, it can be loaded.
                     state_dict[key] = (
                         check_and_interpolate_pos_embed(checkpoint_state_dict[key])
                         if "pos_embed" in key
                         else checkpoint_state_dict[key]
                     )
+            # special rules for output adapters, if specified in 
+            # load_output_adapters
             elif ("output_adapters" in key) and (load_output_adapters is not None):
                 if any([adapter in key for adapter in load_output_adapters]):
                     state_dict[key] = (
@@ -444,3 +464,11 @@ class MAEModularTrainer(ModularTrainer):
             if part == "output_adapters":
                 for param in self.model.parameters():
                     param.requires_grad = False
+            if part == "input_adapters_proj":
+                for param in self.model.input_adapters.named_parameters(): 
+                    if 'proj'in param[0]: 
+                        print(param[0])
+            if part == "output_adapters_proj":
+                for param in self.model.output_adapters.named_parameters(): 
+                    if 'out_proj'in param[0]: 
+                        print(param[0])
