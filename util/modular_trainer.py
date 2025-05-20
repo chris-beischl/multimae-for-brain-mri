@@ -452,6 +452,7 @@ class MAEModularTrainer(ModularTrainer):
 
     def freeze_weights(self, parts: list):
         # TODO: add more granular, e.g. which input_adapters and output_adapters
+        print(f"Freeze: {parts}")
         for part in parts:
             if part == "input_adapters":
                 for param in self.model.input_adapters.parameters():
@@ -467,8 +468,8 @@ class MAEModularTrainer(ModularTrainer):
             if part == "input_adapters_proj":
                 for param in self.model.input_adapters.named_parameters(): 
                     if 'proj'in param[0]: 
-                        print(param[0])
+                        param[1].requires_grad = False
             if part == "output_adapters_proj":
                 for param in self.model.output_adapters.named_parameters(): 
                     if 'out_proj'in param[0]: 
-                        print(param[0])
+                        param[1].requires_grad = False
