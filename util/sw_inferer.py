@@ -92,7 +92,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             ),
         ])
 
-        input_tasks_no_seg = [task for task in input_tasks if task != seg_type]
+        self.input_tasks_no_seg = [task for task in input_tasks if task != seg_type]
 
         self.split_imgs = transforms.Compose(
             [
@@ -103,7 +103,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
                 # ),
                 transforms.SplitDimd(
                     # keys="images", output_postfixes=input_tasks, dim=1, update_meta=True
-                    keys="images", output_postfixes=input_tasks_no_seg, dim=1, update_meta=True
+                    keys="images", output_postfixes=self.input_tasks_no_seg, dim=1, update_meta=True
                 ),
                 transforms.DeleteItemsd(
                     keys=[
@@ -117,12 +117,17 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
                 ),
             ]
         )
-
+        
     def forward(self, batch, predictor):
         # need to merge everything because splitter can work on one image at a time
-        img = batch["images"]
+        if "images" in batch: 
+            pass
+            img = batch["images"]
+        else: 
+            img = torch.cat([batch[task] for task in self.input_tasks_no_seg], dim=1)
 
-        if self.seg_type is not None and self.seg_type in batch:
+        if self.seg_type is not None and self.seg_type in self.input_tasks:
+        # if self.seg_type is not None and self.seg_type in batch:
             seg = batch[self.seg_type]
             img = torch.cat([img, seg], dim=1)
 
@@ -149,7 +154,8 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
                 "crop_start": images_crop_start,
                 "crop_end": images_crop_end,
             }
-            if self.seg_type in batch: 
+            if self.seg_type in self.input_tasks: 
+            # if self.seg_type in batch: 
                 split_batch = self.split_seg_from_imgs(split_batch)
             split_batch = self.split_imgs(split_batch)
             

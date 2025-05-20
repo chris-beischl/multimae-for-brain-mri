@@ -279,10 +279,13 @@ def visualize(
                     ax = axs[i]
                 
                 # load image
-                if batch_uses_images:
-                    img = batch['images'][sample_idx, input_tasks.index(task), ...]
+                if task == seg_key: 
+                    img = batch[task][sample_idx]
                 else: 
-                    img = batch[task][sample_idx, 0]
+                    if batch_uses_images:
+                        img = batch['images'][sample_idx, input_tasks.index(task), ...]
+                    else: 
+                        img = batch[task][sample_idx, 0]
                 
                 # determine vmin and vmax for the image
                 vmin, vmax = -1, 1
@@ -292,6 +295,8 @@ def visualize(
                 # to the number of classes
                 if task == seg_key:
                     vmin = 0
+                    print(img[None, ...].shape)
+                    img = label_remapper(img[None, ...])[0] if label_remapper is not None else img[0]
                     vmax = img.max().item()
                 img_slice = img[ ..., slice].detach().cpu().numpy()
                 ax.set_ylabel(task)
@@ -346,6 +351,7 @@ def visualize(
             # if image is segmentation, and multilabel, we need to remap
             # the labels to the default labels. 
             # Otherwise we set the vmin and vmax to the number of classes. 
+            cmap = "viridis"
             if task == seg_key:
                 vmin = 0
                 if label_remapper is not None: 
@@ -356,9 +362,11 @@ def visualize(
                 else:
                     vmax = img.shape[-4] - 1
                     img = torch.argmax(img, dim=-4, keepdim=True)
+                if vmax > 5: 
+                    cmap = 'tab20b'
             img_slice = img[0, ..., slice].detach().cpu().numpy()
             ax.set_ylabel(task)
-            ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
+            ax.imshow(img_slice, cmap=cmap, vmin=vmin, vmax=vmax)
             ax.set_title(f"{task} reconstruction")
 
     plt.tight_layout()
