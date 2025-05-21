@@ -192,6 +192,13 @@ def visualize(
             raise ValueError(
                 f"Batch has {batch['images'].shape[1]} images, but input_tasks is {input_tasks}"
             )
+    pred_uses_images = False
+    if has_pred and 'images' in pred['selected_patches'].keys(): 
+        pred_uses_images = True
+        if output_tasks is None or len(output_tasks) != pred['selected_patches']['images'].shape[-4]:
+            raise ValueError(
+                f"Pred has {pred['selected_patches']['images'].shape[1]} images, but output_tasks is {output_tasks}"
+            )
 
     if not has_batch and not has_pred:
         raise ValueError("Either batch or pred must be provided")
@@ -204,7 +211,6 @@ def visualize(
             input_tasks = [t for t in input_tasks if t in batch.keys()]
     else:
         input_tasks = []
-
     # if a pred is provided we use the pred selected patches keys to determine. 
     # both input and output tasks. 
     # It overwrites the batch input_tasks. 
@@ -215,10 +221,11 @@ def visualize(
             output_tasks = [
                 t for t in output_tasks if t in pred[reconstructed_name].keys()
             ]
-        input_tasks = ["t1", "t1c", "t2", "fla", "seg"]
-        input_tasks = [t for t in input_tasks if t in pred["selected_patches"].keys()]
+        input_tasks = ["t1", "t1c", "t2", "fla", "seg"] if input_tasks is None else input_tasks
+        input_tasks = [t for t in input_tasks if t in pred["selected_patches"].keys()] if not pred_uses_images else input_tasks
     else:
         output_tasks = []
+    
     
     # compute all tasks to visualize by combining input and output tasks 
     # without duplicates
@@ -295,7 +302,6 @@ def visualize(
                 # to the number of classes
                 if task == seg_key:
                     vmin = 0
-                    print(img[None, ...].shape)
                     img = label_remapper(img[None, ...])[0] if label_remapper is not None else img[0]
                     vmax = img.max().item()
                 img_slice = img[ ..., slice].detach().cpu().numpy()
@@ -314,7 +320,12 @@ def visualize(
                     if mode == "vertical"
                     else axs[1 * has_batch, i]
                 )
-                img = pred["selected_patches"][task][sample_idx]
+                if pred_uses_images:
+                    img = pred["selected_patches"]['images'][sample_idx, input_tasks.index(task)][None, ...]
+                    # img = batch['images'][sample_idx, input_tasks.index(task), ...]
+                else: 
+                    # img = batch[task][sample_idx, 0]
+                    img = pred["selected_patches"][task][sample_idx]
                 vmin, vmax = -1, 1
                 # vmin, vmax = None, None
 
@@ -344,7 +355,13 @@ def visualize(
                 if mode == "vertical"
                 else axs[1 + 1 * has_batch, i]
             )
-            img = pred[reconstructed_name][task][sample_idx]
+            if pred_uses_images:
+                img = pred[reconstructed_name]['images'][sample_idx, output_tasks.index(task)][None, ...]
+                # img = batch['images'][sample_idx, input_tasks.index(task), ...]
+            else: 
+                # img = batch[task][sample_idx, 0]
+                img = pred[reconstructed_name][task][sample_idx]
+            # img = pred[reconstructed_name][task][sample_idx]
             vmin, vmax = -1, 1
             # vmin, vmax = None, None
             
