@@ -1,5 +1,6 @@
 ADD_SLURM_ARGS=""
 GPU=0
+GPU_TYPE="gpu"
 CHECKPOINT_FILE=""
 FRAMEWORK=0
 CPUS=16
@@ -26,6 +27,7 @@ Help()
     echo -e "-D \t\t\t Activate DEBUG mode, no directory is created and no SLURM job scheduled" 
     # echo -e "-F \t\t\t Config file uses Framework (e.g. SimCLR)" 
     echo -e "-g <N_GPUS>\t\t if set uses GPU (Default: $GPU)"
+    echo -e "-G <GPUS_TyPE>\t\t it sets the kind of GPU to use (Default: $GPU, uses whatever is available)"
     echo -e "-H <HYDRA_CMDS>\t\t add hydra commands, if multiple, write them all together in \"first.command, second.command, ...\"!" 
     echo -e "-h\t\t\t show help" 
     echo -e "-j <JOBNAME>\t\t Specify SLURM JOBNAME [Default: <JOB_NAME>_training]" 
@@ -43,7 +45,7 @@ Help()
     echo 
 }
 
-while getopts 'c:DEg:H:hj:m:Nn:P:q:S:T:t:X:' opt; do 
+while getopts 'c:DEg:G:H:hj:m:Nn:P:q:S:T:t:X:' opt; do 
     case "$opt" in
         c)
             CPUS="$OPTARG"
@@ -60,6 +62,9 @@ while getopts 'c:DEg:H:hj:m:Nn:P:q:S:T:t:X:' opt; do
         g) 
             GPU="$OPTARG"
             ;; 
+        G)  
+            GPU_TYPE="$GPU_TYPE:$OPTARG"
+            ;;
         H) 
             HYDRA_CMDS="$OPTARG"
             ;;
@@ -152,7 +157,7 @@ SLURM_ARGS="$SLURM_ARGS --job-name=$JOBNAME"  # Set SLURM job name
 SLURM_ARGS="$SLURM_ARGS --mem=$MEMORY"  # Set amount of memory to reserve
 SLURM_ARGS="$SLURM_ARGS --cpus-per-task=$CPUS"  # Number of cpu cores
 if [ $(($GPU)) -gt 0 ]; then
-    SLURM_ARGS="$SLURM_ARGS --gres=gpu:$GPU"  # Add gpu support to SLURM job
+    SLURM_ARGS="$SLURM_ARGS --gres=$GPU_TYPE:$GPU"  # Add gpu support to SLURM job
 fi
 SLURM_ARGS="$SLURM_ARGS --ntasks-per-node=$NTASKS"
 # SLURM_ARGS="$SLURM_ARGS --output=${OUTPUT_DIR}/${OUTPUT_FILE}"  # Add output file 
