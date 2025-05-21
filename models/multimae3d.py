@@ -120,8 +120,9 @@ class MultiMAE3D(torch.nn.Module):
             input_adapter.init(embed_dim=embed_dim)
         self.input_adapters = nn.ModuleDict(input_adapters)
 
+        in_channels = self.input_adapters['images'].in_channels if 'images' in self.input_adapters else None
         for _, output_adapter in output_adapters.items():
-            output_adapter.init(enc_embed_dim=embed_dim, enc_depth=self.depth, input_tasks=list(self.input_adapters.keys()))
+            output_adapter.init(enc_embed_dim=embed_dim, enc_depth=self.depth, input_tasks=list(self.input_adapters.keys()), in_channels=in_channels)
         self.output_adapters = nn.ModuleDict(output_adapters)
 
         # =====================================================================
@@ -617,6 +618,8 @@ def instantiate_output_adapters(
     num_classes: Optional[str] = None, 
     unetr_use_input: bool = False, 
     setr_interpolation_mode: str = "nearest",
+    multimodal: bool = True, 
+    unetr_version: int = 1, 
     **kwargs,
 ):
     
@@ -637,6 +640,8 @@ def instantiate_output_adapters(
         'segmenter_patch_div': segmenter_patch_div, 
         'unetr_use_input': unetr_use_input,  
         'setr_interpolation_mode': setr_interpolation_mode,
+        'multimodal': multimodal, 
+        'unetr_version': unetr_version, 
     }
 
     # for backwards compatibility

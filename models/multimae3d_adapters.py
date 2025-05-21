@@ -1266,6 +1266,8 @@ class UNETROutputAdapter(nn.Module):
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
         unetr_use_input: bool = False, 
+        multimodal: bool = True, 
+        unetr_version: int = 1, 
         *args,
         **kwargs,
     ):
@@ -1300,15 +1302,18 @@ class UNETROutputAdapter(nn.Module):
         self.num_patches = (
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
         )
+        self.version = unetr_version
+        self.multimodal = multimodal
 
         assert all([p == self.patch_size[0] for p in list(self.patch_size)]), "Currently only square patches are supported"
         self.depth = int(math.log2(self.patch_size[0]))
         print(f"setting depth to {self.depth}")
+        print(f"unetr version: {unetr_version}")
         
         if (enc_embed_dim is not None) and (enc_depth is not None): 
             self.init(enc_embed_dim, enc_depth)
     
-    def init(self, enc_embed_dim: int, enc_depth: int, input_tasks, *args, **kwarks):
+    def init(self, enc_embed_dim: int, enc_depth: int, input_tasks, in_channels: int = None, *args, **kwarks):
         # assert that the encoder depth is a multiple of the decoder depth:
         assert enc_depth % self.depth == 0, "Encoder Depth must be a multiple of decoder depth"
         
@@ -1322,46 +1327,62 @@ class UNETROutputAdapter(nn.Module):
         indices = list(range(blocks_per_decoder_adapter-1, enc_depth, blocks_per_decoder_adapter))
         print(f"initializing UNETR - {indices=}")
         
-        self.transformer_blocks : List[SpatialOutputAdapter] = nn.ModuleList(
-            [
-                SpatialOutputAdapter(
-                    out_channels=self.out_channels,
-                    img_size=self.img_size,
-                    patch_size=self.patch_size,
-                    enc_embed_dim=enc_embed_dim,
-                    embed_dim=self.embed_dim,
-                    num_heads=self.num_heads,
-                    depth=1,
-                    mlp_ratio=self.mlp_ratio,
-                    qkv_bias=self.qkv_bias,
-                    drop_path_rate=self.drop_path_rate,
-                    attn_drop_rate=self.attn_drop_rate,
-                    norm_layer=self.norm_layer,
-                    # use_x_attn_block=self.use_x_attn_block,
-                    attn_type=self.attn_type,
-                    num_learnable_tokens=self.num_learnable_tokens,
-                    has_learnable_embed=self.has_learnable_embed,
-                    pos_embed_type=self.pos_embed_type,
-                    reconstruct_rate=self.reconstruct_rate,
-                    reconstruct_all_testing=self.reconstruct_all_testing,
-                )
-                for _ in range(self.depth)
-            ]
-        )
+        if self.multimodal: 
+            self.transformer_blocks : List[SpatialOutputAdapter] = nn.ModuleList(
+                [
+                    SpatialOutputAdapter(
+                        out_channels=self.out_channels,
+                        img_size=self.img_size,
+                        patch_size=self.patch_size,
+                        enc_embed_dim=enc_embed_dim,
+                        embed_dim=self.embed_dim,
+                        num_heads=self.num_heads,
+                        depth=1,
+                        mlp_ratio=self.mlp_ratio,
+                        qkv_bias=self.qkv_bias,
+                        drop_path_rate=self.drop_path_rate,
+                        attn_drop_rate=self.attn_drop_rate,
+                        norm_layer=self.norm_layer,
+                        # use_x_attn_block=self.use_x_attn_block,
+                        attn_type=self.attn_type,
+                        num_learnable_tokens=self.num_learnable_tokens,
+                        has_learnable_embed=self.has_learnable_embed,
+                        pos_embed_type=self.pos_embed_type,
+                        reconstruct_rate=self.reconstruct_rate,
+                        reconstruct_all_testing=self.reconstruct_all_testing,
+                    )
+                    for _ in range(self.depth)
+                ]
+            )
+        else: 
+            # Normal ViT / MAE does not require a CrossAttention 
+            # / FullAttention Block to combine multiple modalities
+            self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
+            self.transformer_blocks = None
         
-        self.in_channels = len([task for task in self.input_tasks if task != 'seg'])
+        self.in_channels = len([task for task in self.input_tasks if task != 'seg']) if in_channels is None else in_channels
         base_dim = 64 
         decoder_dim = base_dim * 2 ** (self.depth - 1)
         print(f"{decoder_dim=}")
         
-        self.decoders = nn.ModuleList(
-            [
-                    nn.Sequential(
-                        UNETR.Conv3DBlock(self.in_channels, base_dim // 2, 3),
-                        UNETR.Conv3DBlock(base_dim // 2, base_dim, 3)
-                    ) if self.unetr_use_input else nn.Identity()
-            ]
-        )
+        if self.version == 1: 
+            self.decoders = nn.ModuleList(
+                [
+                        nn.Sequential(
+                            UNETR.Conv3DBlock(self.in_channels, base_dim // 2, 3),
+                            UNETR.Conv3DBlock(base_dim // 2, base_dim, 3)
+                        ) if self.unetr_use_input else nn.Identity()
+                ]
+            )
+        if self.version == 2: 
+            self.decoders = nn.ModuleList(
+                [
+                        nn.Sequential(
+                            UNETR.Conv3DBlock(self.in_channels, base_dim // 2, 3),
+                            UNETR.Conv3DBlock(base_dim // 2, base_dim, 3)
+                        )
+                ]
+            ) 
         self.decoder_upsamplers = nn.ModuleList()
         
         for i in range(1, self.depth): 
@@ -1386,14 +1407,29 @@ class UNETROutputAdapter(nn.Module):
             self.decoder_upsamplers.append(upsampler)
         
         self.decoder_upsamplers.append(UNETR.SingleDeconv3DBlock(self.embed_dim, decoder_dim)) 
+        
+        # both need to be initialized to be switchable when pretraining with 
+        # no input and finetuning with input 
+        
+        if self.version == 1: 
+            self.decoder_header = \
+                nn.Sequential(
+                    # changed input from 128 to 64 since it doesn't combine with input patches!
+                    UNETR.Conv3DBlock(128, 64) if self.unetr_use_input else UNETR.Conv3DBlock(64, 64),
+                    UNETR.Conv3DBlock(64, 64),
+                    UNETR.SingleConv3DBlock(64, self.out_channels, 1)
+                )
+        if self.version == 2: 
+            self.decoder_header_with_input = UNETR.Conv3DBlock(128, 64)
+            self.decoder_header_no_input = UNETR.Conv3DBlock(64, 64)
             
-        self.decoder_header = \
-            nn.Sequential(
-                # changed input from 128 to 64 since it doesn't combine with input patches!
-                UNETR.Conv3DBlock(128, 64) if self.unetr_use_input else UNETR.Conv3DBlock(64, 64),
-                UNETR.Conv3DBlock(64, 64),
-                UNETR.SingleConv3DBlock(64, self.out_channels, 1)
-            )
+            self.decoder_header = \
+                nn.Sequential(
+                    # changed input from 128 to 64 since it doesn't combine with input patches!
+                    # UNETR.Conv3DBlock(128, 64) if self.unetr_use_input else UNETR.Conv3DBlock(64, 64),
+                    UNETR.Conv3DBlock(64, 64),
+                    UNETR.SingleConv3DBlock(64, self.out_channels, 1)
+                )
         
     def forward(
         self,
@@ -1411,11 +1447,19 @@ class UNETROutputAdapter(nn.Module):
 
         z = []
         for i in range(self.depth): 
-            x = self.transformer_blocks[i]._process_tokens(encoder_tokens[indices[i]], task_range, perm_idx, patchified_dim=self.patchified_dim) 
+            if self.multimodal: 
+                x = self.transformer_blocks[i]._process_tokens(encoder_tokens[indices[i]], task_range, perm_idx, patchified_dim=self.patchified_dim) 
+            else: 
+                # the first n tokens of encoder_tokens are cls / global tokens. Since we assume that all 
+                x = encoder_tokens[indices[i]][:, -self.num_patches:, ...] 
+                x = self.proj_context(x)
+                # print(f"{x.shape}")
+                # print(encoder_tokens[indices[i]].shape)
             x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
             if perm_idx is not None:
                 x = unshuffle_patches(x, perm_idx, patch_size=1)
             x = unpatchify(x, self.patchified_dim, patch_size=1)
+            # print(f"{x.shape}")
             z.append(x)
         
         zb = self.decoder_upsamplers[-1](z[-1])
@@ -1426,12 +1470,29 @@ class UNETROutputAdapter(nn.Module):
             # print(f"{za.shape=}")
             # print(f"{zb.shape=}")
         if self.unetr_use_input: 
-            za = self.decoders[0](torch.cat([input_images[task] for task in self.input_tasks if task != 'seg'], dim=1))
-            x = self.decoder_header(torch.cat([za, zb], dim=1))
+            # print(input_images.keys())
+            if 'images' in input_images: 
+                # if modalities are already stacked, there is a 'images' object in input_images
+                # and it does not need to be restacked.
+                input_images = input_images['images']
+            else: 
+                # otherwise stack modalities in correct order 
+                input_images = torch.cat([input_images[task] for task in self.input_tasks if task != 'seg'], dim=1) 
+            # print(input_images.shape)
+            za = self.decoders[0](input_images)
+            if self.version == 1: 
+                x = self.decoder_header(torch.cat([za, zb], dim=1))
+            if self.version == 2: 
+                x = self.decoder_header_with_input(torch.cat([za, zb], dim=1))
+                x = self.decoder_header(x)
             # print(f"{za.shape=}")
             # print(f"{x.shape=}") 
         else:
-            x = self.decoder_header(zb)
+            if self.version == 1:
+                x = self.decoder_header(zb)
+            if self.version == 2:
+                x = self.decoder_header_no_input(zb)
+                x = self.decoder_header(x)
             # print(f"{x.shape=}")  
         
         x = patchify(x, patch_size=self.patch_size)
