@@ -360,25 +360,27 @@ class SpatialOutputAdapter(nn.Module):
             queries = queries + self.learnable_embed
 
         all_tokens = []
-        if self.use_x_attn_block:
-            # uses cross attention blocks instead of single cross attention
-            # followed by normal transformer blocks
-            x = queries
-            for block in self.blocks:
-                x = block(x, context_tokens)
-                if return_all_layers: 
-                    all_tokens.append(x)
-        else:
-            x = self.xattn(self.query_norm(queries), self.context_norm(context_tokens))
-            x = x + self.mlp(self.out_norm(x))
-            
-            for block in self.blocks: 
-                x = block(x)
-                if return_all_layers: 
-                    all_tokens.append(x)    
-            # x = self.blocks(x)
-        
-        return all_tokens if return_all_layers else x
+        if self.depth > 0: 
+            if self.use_x_attn_block:
+                # uses cross attention blocks instead of single cross attention
+                # followed by normal transformer blocks
+                x = queries
+                for block in self.blocks:
+                    x = block(x, context_tokens)
+                    if return_all_layers: 
+                        all_tokens.append(x)
+            else:
+                x = self.xattn(self.query_norm(queries), self.context_norm(context_tokens))
+                x = x + self.mlp(self.out_norm(x))
+                
+                for block in self.blocks: 
+                    x = block(x)
+                    if return_all_layers: 
+                        all_tokens.append(x)    
+                # x = self.blocks(x)
+            return all_tokens if return_all_layers else x
+        else: 
+            return [queries] if return_all_layers else queries
 
     def forward(
         self,

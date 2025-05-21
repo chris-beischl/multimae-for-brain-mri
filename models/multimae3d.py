@@ -186,7 +186,7 @@ class MultiMAE3D(torch.nn.Module):
                 )
                 for i in range(depth)
             ]
-        )
+        ) if depth > 0 else None
 
         # TODO: Weight initialization procedures
         self.initialize_weights()
@@ -403,9 +403,12 @@ class MultiMAE3D(torch.nn.Module):
         # Pass through transformer
         encoder_tokens = []
         x_hat = input_tokens
-        for encoder_block in self.encoder: 
-            x_hat = encoder_block(x_hat)
-            encoder_tokens.append(x_hat)
+        if self.encoder is None:
+            encoder_tokens = [input_tokens]
+        else:  
+            for encoder_block in self.encoder: 
+                x_hat = encoder_block(x_hat)
+                encoder_tokens.append(x_hat)
             
         if only_encode: 
             if token_aggregation is None: 
