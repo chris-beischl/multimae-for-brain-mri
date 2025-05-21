@@ -71,6 +71,7 @@ class MultiMAE3D(torch.nn.Module):
         attn_drop_rate: float = 0.0,
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),  # as MultiMAE
         num_drloc_pairs: int = 0,
+        token_aggregation: str = None, 
         # return_as_image: bool = False,
         *args,
         **kwargs,
@@ -105,6 +106,7 @@ class MultiMAE3D(torch.nn.Module):
         self.qkv_bias = qkv_bias
         self.num_drloc_pairs = num_drloc_pairs
         # self.return_as_image = return_as_image
+        self.token_aggregation = token_aggregation
 
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
@@ -236,6 +238,7 @@ class MultiMAE3D(torch.nn.Module):
         # return_as_dict: bool = True,
         return_as_dict: bool = False,
         only_encode: bool = False,
+        token_aggregation: str = None, 
     ):
         # 1. Patchify input for each task
         # 2. Mask patches for each task (store perm and mask for each task)
@@ -263,6 +266,7 @@ class MultiMAE3D(torch.nn.Module):
         # Tokenize input for each task
         use_dirichlet = self.use_dirichlet if use_dirichlet is None else use_dirichlet
         leave_one_out = self.leave_one_out if leave_one_out is None else leave_one_out
+        token_aggregation = self.token_aggregation if token_aggregation is None else token_aggregation
         if isinstance(self.mask_ratio, dict):
             mask_ratio = self.mask_ratio.copy() if mask_ratio is None else mask_ratio
         else: 
@@ -404,7 +408,13 @@ class MultiMAE3D(torch.nn.Module):
             encoder_tokens.append(x_hat)
             
         if only_encode: 
-            return encoder_tokens
+            if token_aggregation is None: 
+                return encoder_tokens
+            if token_aggregation == 'cls': 
+                return [enc[:, : self.num_global_tokens, ... ] for enc in encoder_tokens]
+            if token_aggregation == 'mean': 
+                return [enc.mean(dim=1) for enc in encoder_tokens]
+                
 
         # =====================================================================
         # Pass through DRLoc if needed
