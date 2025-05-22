@@ -3,10 +3,12 @@ from random import randint
 import torch
 import pytorch_lightning as pl
 import matplotlib.pyplot as plt
+from typing import Dict
 
 # for MultiMAEBaseTrainer
 # from models import create_multimae, calc_patchified_dim, interpolate_pos_embed
 from util import modular_tasks
+from util.sw_inferer import MultiMAESlidingWindowInferer
 
 from models import (
     create_multimae,
@@ -93,6 +95,12 @@ class MAEModularTrainer(ModularTrainer):
         self._get_task_modules()
         self._get_ignore_parameters()
 
+        self.sliding_window = "sliding_window" in cfg.transforms and cfg.transforms.sliding_window 
+        if self.sliding_window: 
+            print("Create Sliding Window inferer")
+            self.register_module(name='inferer', module=MultiMAESlidingWindowInferer(**cfg.transforms.sliding_window)) # register as module so that lightning transfers to cuda later
+            self.infere = lambda x: self.inferer(x, self.model) 
+        
         # for task, task_module in self.task_modules.items():
         #     print(task)
         #     for name, metric in task_module.metrics.items():
@@ -138,7 +146,7 @@ class MAEModularTrainer(ModularTrainer):
 
     def _get_task_modules(self):
         # create a task module for each task
-        self.task_modules = {
+        self.task_modules : Dict[str, modular_tasks.TaskModule] = {
             task: getattr(modular_tasks, t)(
                 self.cfg,
                 task=task,
@@ -211,15 +219,15 @@ class MAEModularTrainer(ModularTrainer):
     # =========================================================================
     # Validation
     def on_validation_epoch_start(self) -> None:
-
         self.random_batch_idx = randint(0, len(self.trainer.val_dataloaders[0]) - 1)
         self.random_idx = randint(0, self.trainer.val_dataloaders[0].batch_size - 1)
 
     def validation_step(self, batch: dict, batch_idx: int) -> dict:
+        reconstruction_type = 'reconstructed_image' if self.sliding_window else 'reconstructed_patches'
         outputs = self.infere(batch)  # val metrics are calculated in image space
         # reconstructed = outputs[-1]
         first_task = list(self.task_modules.keys())[0]
-        batch_size = outputs["reconstructed_patches"][first_task].shape[0]
+        batch_size = outputs[reconstruction_type][first_task].shape[0]
 
         # Compute validation metrics if nth epoch
         if (self.trainer.current_epoch + 1) % (
@@ -227,7 +235,7 @@ class MAEModularTrainer(ModularTrainer):
             * self.cfg.training.log_metrics_every_nth_val
         ) == 0:
             for task, task_module in self.task_modules.items():
-                task_metrics = task_module.comp_metrics(outputs, batch)
+                task_metrics = task_module.comp_metrics(outputs, batch, reconstruction_type)
                 for name, metric_value in task_metrics.items():
                     self.log(
                         f"val/{name}/{task}",
@@ -240,7 +248,7 @@ class MAEModularTrainer(ModularTrainer):
         # Compute validation loss
         total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
         for task, task_module in self.task_modules.items():
-            pred = outputs["reconstructed_patches"][task]
+            pred = outputs[reconstruction_type][task]
             target = batch[task]
             loss_val = task_module.loss(pred, target)
             total_loss += loss_val * self.task_loss_weights[task]
@@ -264,7 +272,7 @@ class MAEModularTrainer(ModularTrainer):
         # return randomly chosen batch and predictions for visualization
         if batch_idx == self.random_batch_idx:
             selected_with_masked = outputs["selected_patches"]
-            return batch, selected_with_masked, outputs["reconstructed_patches"]
+            return batch, selected_with_masked, outputs[reconstruction_type]
 
     def validation_epoch_end(self, outputs) -> None:
         # log here on one gpu only
@@ -281,22 +289,23 @@ class MAEModularTrainer(ModularTrainer):
                     self.logger.log_image(key="reconstructions", images=[fig])
 
     def on_test_epoch_start(self) -> None:
-        self.test_random_batch_idx = randint(
+        self.random_batch_idx = randint(
             0, len(self.trainer.test_dataloaders[0]) - 1
         )
-        self.test_random_idx = randint(
+        self.random_idx = randint(
             0, self.trainer.test_dataloaders[0].batch_size - 1
         )
 
     def test_step(self, batch: dict, batch_idx: int) -> dict:
+        reconstruction_type = 'reconstructed_image' if self.sliding_window else 'reconstructed_patches'
         outputs = self.infere(batch)  # val metrics are calculated in image space
         # reconstructed = outputs[-1]
         first_task = list(self.task_modules.keys())[0]
-        batch_size = outputs["reconstructed_patches"][first_task].shape[0]
+        batch_size = outputs[reconstruction_type][first_task].shape[0]
 
         # Compute validation metrics if nth epoch
         for task, task_module in self.task_modules.items():
-            task_metrics = task_module.comp_metrics(outputs, batch)
+            task_metrics = task_module.comp_metrics(outputs, batch, reconstruction_type)
             for name, metric_value in task_metrics.items():
                 self.log(
                     f"test/{name}/{task}",
@@ -309,7 +318,7 @@ class MAEModularTrainer(ModularTrainer):
         # Compute validation loss
         total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
         for task, task_module in self.task_modules.items():
-            pred = outputs["reconstructed_patches"][task]
+            pred = outputs[reconstruction_type][task]
             target = batch[task]
             loss_val = task_module.loss(pred, target)
             total_loss += loss_val * self.task_loss_weights[task]
@@ -330,9 +339,9 @@ class MAEModularTrainer(ModularTrainer):
             batch_size=batch_size,
         )
 
-        if batch_idx == self.test_random_batch_idx:
+        if batch_idx == self.random_batch_idx:
             self.visualize(
-                batch, outputs["selected_patches"], outputs["reconstructed_patches"]
+                batch, outputs["selected_patches"], outputs[reconstruction_type]
             )
 
     def visualize(self, batch, inputs, outputs):
@@ -346,15 +355,18 @@ class MAEModularTrainer(ModularTrainer):
             if task in batch and not task in self.task_modules:
                 batch_ax = axs[task_idx, 0]
                 input_ax = axs[task_idx, 1]
+                gt_slice = batch[task].shape[-1] // 2
                 batch_ax.imshow(
-                    batch[task][self.random_idx, 0, ..., 0].detach().cpu(),
+                    batch[task][self.random_idx, 0, ..., gt_slice].detach().cpu(),
                     cmap="viridis",
                     vmin=-1,
                     vmax=1,
                 )
                 batch_ax.set_title(f"ground truth - {task}")
+                
+                in_slice = inputs[task].shape[-1] // 2
                 input_ax.imshow(
-                    inputs[task][self.random_idx, 0, ..., 0].detach().cpu(),
+                    inputs[task][self.random_idx, 0, ..., in_slice].detach().cpu(),
                     cmap="viridis",
                     vmin=-1,
                     vmax=1,
@@ -365,7 +377,6 @@ class MAEModularTrainer(ModularTrainer):
                     batch, inputs, outputs, self.random_idx, axs[task_idx]
                 )
 
-        # print(all_tasks)
         return fig
 
     def load_model_checkpoints(
@@ -451,7 +462,6 @@ class MAEModularTrainer(ModularTrainer):
         self.load_state_dict(state_dict)
 
     def freeze_weights(self, parts: list):
-        # TODO: add more granular, e.g. which input_adapters and output_adapters
         print(f"Freeze: {parts}")
         for part in parts:
             if part == "input_adapters":
