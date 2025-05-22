@@ -65,6 +65,9 @@ def test(base, exclude, test_path, checkpoint_name):
     exclude_str = base.test_exclude
     test_path.mkdir(parents=True, exist_ok=True)
     results_file = test_path.joinpath(f"sw-results-{exclude_str}.csv") 
+    # if exclude is not None: 
+    # else: 
+    #     results_file = test_path.joinpath(f"sw-results.csv") 
     print(f"Saving results at {results_file}")
     pd.DataFrame(base.test_results).to_csv(results_file)
 
@@ -75,7 +78,7 @@ if __name__ == "__main__":
     parser.add_argument('--checkpoint', '-c', type=str, help='Name of checkpoint file', default='best_model.ckpt')
     parser.add_argument('--data-cfg', '-d', type=str, required=True, help='Name of data config')
     parser.add_argument('--batchsize', '-b', type=int, required=False, help='Batchsize', default=None)
-    parser.add_argument('--exclude', '-e', type=str, action='append', required=False, help='Which modality to exclude. ALL will exclude all once and once None.', default=None)
+    parser.add_argument('--exclude', '-e', type=str, action='append', required=False, help='Which modality to exclude. ALL will exclude all once and once None.', default=[None])
     parser.add_argument('--exclude-type', '-t', type=str, required=False, help='Can be single or multi. Single runs each exclude task seprrately, multi does all of them at once.', default='single')
     parser.add_argument('--gpus', '-g', type=int, required=False, help='Number of GPUs to be used.', default=1)
  

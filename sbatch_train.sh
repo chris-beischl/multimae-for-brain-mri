@@ -147,7 +147,7 @@ OUTPUT_DIR="outputs/slurm"
 
 # if no jobname was specified, default to generic name: 
 if [ -z "$JOBNAME" ]; then
-    JOBNAME="${CONFIG_NAME}_training"
+    JOBNAME="${CONFIG_NAME}"
 fi
 
 # =============================================================================

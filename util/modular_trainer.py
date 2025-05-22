@@ -117,6 +117,8 @@ class MAEModularTrainer(ModularTrainer):
         mask_ratio: Union[float, Dict[str, float]] = None,
         checkpoint_name: str = "", 
     ):
+        print(f"{exclude=}")
+        
         assert not (
             (exclude is not None) and (mask_ratio is not None)
         ), "Specify either exclude or mask_ratio, not both!"
@@ -128,12 +130,15 @@ class MAEModularTrainer(ModularTrainer):
         )
         self.test_exclude = ""
         self.checkpoint_name = checkpoint_name
-        if exclude is not None:
+        if exclude is not None and exclude != [None]:
             if isinstance(exclude, str):
                 exclude = [exclude]
             for task in exclude:
                 mask_ratio[task] = 1.0
             self.test_exclude = "-".join(["no", *exclude])
+        else:
+            self.test_exclude = 'full'
+            
 
         self.model.mask_ratio = mask_ratio
         self.model.leave_one_out = False

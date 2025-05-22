@@ -9,6 +9,7 @@ from tqdm import tqdm
 import torch
 import numpy as npd
 import json
+import pandas as pd
 
 # from util import init_experiment, MultiMAETrainer
 from train import get_datasets, get_dataloaders
@@ -388,3 +389,49 @@ def visualize(
 
     plt.tight_layout()
     return fig
+
+# =============================================================================
+# Dataframe loader
+# 
+
+def load_test_results(path, checkpoint_name): 
+    path = Path(path) if isinstance(path, str) else path
+    test_path = path.joinpath('test')
+    available_dirs = [file_or_dir.parts[-1] for file_or_dir in test_path.iterdir() if file_or_dir.is_dir()]
+    assert checkpoint_name in available_dirs, f"{checkpoint_name} is not in dir {test_path}, available are {available_dirs}"
+    test_path = test_path.joinpath(checkpoint_name)
+    results = {}
+    for file in test_path.iterdir(): 
+        if file.is_file() and file.suffix == '.csv': 
+            with open(file, 'r') as f: 
+                results[file.parts[-1][:-4]] = pd.read_csv(f, delimiter=',')
+    print(f"loaded following files:")
+    for name in results: 
+        print(f"- {name}")
+    return results
+
+def get_loo_metrics(results, input_tasks, metrics): 
+    dataframes = []
+    columns = []
+    for task in input_tasks: 
+        df = results.get(f"sw-results-no-{task}", None)
+        if df is None: 
+            continue
+        columns.append(task)
+        df = df.loc[df['task'] == task].mean(numeric_only=True)
+        dataframes.append(df)
+    result_df = pd.concat(dataframes, axis=1)
+    result_df.columns = columns
+    result_df = result_df.drop(['Unnamed: 0', 'batch_idx'], axis=0)
+    result_df = result_df.loc[metrics]
+    return result_df
+
+def get_recon_loo_metrics(results): 
+    input_tasks = ['t1', 't1c', 't2', 'fla']
+    metrics = ['ssim', 'psnr', 'mse']
+    return get_loo_metrics(results, input_tasks, metrics)
+
+def get_seg_loo_metrics(results): 
+    input_tasks = ['seg']
+    metrics = ['dice', 'dice-no-bg', 'mIoU', 'mIoU-no-bg']
+    return get_loo_metrics(results, input_tasks, metrics)
