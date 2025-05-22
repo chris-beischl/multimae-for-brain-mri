@@ -243,8 +243,8 @@ def get_datasets(
     for patient in test_patients:
         try:
             patient_dict = get_patient_dict(patient, cfg, df, label_key=label_name)
+            # print(f"Test Patient without exception: {patient}")
         except Exception as e:
-            # print(f"Test Patient {patient} had an exception {e}")
             continue
         if math.isnan(patient_dict['label']): 
             continue
@@ -382,7 +382,11 @@ def get_datasets(
             func=lambda data: {k.replace("images_", ""): v for k, v in data.items()}
         ),
     ]
-    if "baseline" in cfg.general.training_type.name or cfg.datasets.get('combined_image', False) or cfg.transforms.sliding_window:
+    
+    training_type = cfg.general.training_type
+    if not isinstance(training_type, str): 
+        training_type = training_type.name
+    if "baseline" in training_type or cfg.datasets.get('combined_image', False) or cfg.transforms.sliding_window:
         cleanup_transforms = []
 
     # Compose the transforms applied during training and validation 
