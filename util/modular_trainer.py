@@ -3,7 +3,7 @@ from random import randint
 import torch
 import pytorch_lightning as pl
 import matplotlib.pyplot as plt
-from typing import Dict
+from typing import Dict, Union, List
 
 # for MultiMAEBaseTrainer
 # from models import create_multimae, calc_patchified_dim, interpolate_pos_embed
@@ -95,16 +95,49 @@ class MAEModularTrainer(ModularTrainer):
         self._get_task_modules()
         self._get_ignore_parameters()
 
-        self.sliding_window = "sliding_window" in cfg.transforms and cfg.transforms.sliding_window 
-        if self.sliding_window: 
+        self.sliding_window = (
+            "sliding_window" in cfg.transforms and cfg.transforms.sliding_window
+        )
+        if self.sliding_window:
             print("Create Sliding Window inferer")
-            self.register_module(name='inferer', module=MultiMAESlidingWindowInferer(**cfg.transforms.sliding_window)) # register as module so that lightning transfers to cuda later
-            self.infere = lambda x: self.inferer(x, self.model) 
-        
+            self.register_module(
+                name="inferer",
+                module=MultiMAESlidingWindowInferer(**cfg.transforms.sliding_window),
+            )  # register as module so that lightning transfers to cuda later
+            self.infere = lambda x: self.inferer(x, self.model)
+
         # for task, task_module in self.task_modules.items():
         #     print(task)
         #     for name, metric in task_module.metrics.items():
         #         print(f"{name=}, {metric.device=}")
+
+    def set_test_type(
+        self,
+        exclude: Union[str, List[str]] = None,
+        mask_ratio: Union[float, Dict[str, float]] = None,
+        checkpoint_name: str = "", 
+    ):
+        assert not (
+            (exclude is not None) and (mask_ratio is not None)
+        ), "Specify either exclude or mask_ratio, not both!"
+
+        mask_ratio = (
+            {task: 0.0 for task in self.input_tasks}
+            if mask_ratio is None
+            else mask_ratio
+        )
+        self.test_exclude = ""
+        self.checkpoint_name = checkpoint_name
+        if exclude is not None:
+            if isinstance(exclude, str):
+                exclude = [exclude]
+            for task in exclude:
+                mask_ratio[task] = 1.0
+            self.test_exclude = "-".join(["no", *exclude])
+
+        self.model.mask_ratio = mask_ratio
+        self.model.leave_one_out = False
+        self.model.use_dirichlet = False
 
     def _get_task_types(self):
         # create a task module for each task
@@ -146,7 +179,7 @@ class MAEModularTrainer(ModularTrainer):
 
     def _get_task_modules(self):
         # create a task module for each task
-        self.task_modules : Dict[str, modular_tasks.TaskModule] = {
+        self.task_modules: Dict[str, modular_tasks.TaskModule] = {
             task: getattr(modular_tasks, t)(
                 self.cfg,
                 task=task,
@@ -160,17 +193,17 @@ class MAEModularTrainer(ModularTrainer):
     def _get_model(self):
         self.model = create_multimae(self.cfg, **self.cfg.model.model_params)
 
-    def _get_ignore_parameters(self): 
+    def _get_ignore_parameters(self):
         self.ignore_parameters = []
-        if self.cfg.model.model_params.encoder_pos_embed_type == 'global_sincos': 
+        if self.cfg.model.model_params.encoder_pos_embed_type == "global_sincos":
             print(f"ignore encoder_pos_embed for checkpoints to save space")
-            self.ignore_parameters.append('model.pos_embed')
+            self.ignore_parameters.append("model.pos_embed")
 
     def on_save_checkpoint(self, checkpoint):
-        # remove all parameters with key in self.ignore_parameters from 
-        # checkpoint dict: 
-        for key in self.ignore_parameters: 
-            del checkpoint['state_dict'][key]
+        # remove all parameters with key in self.ignore_parameters from
+        # checkpoint dict:
+        for key in self.ignore_parameters:
+            del checkpoint["state_dict"][key]
 
     def infere(self, batch):
         return self.model(batch, return_as_image=True, return_as_dict=True)
@@ -223,7 +256,9 @@ class MAEModularTrainer(ModularTrainer):
         self.random_idx = randint(0, self.trainer.val_dataloaders[0].batch_size - 1)
 
     def validation_step(self, batch: dict, batch_idx: int) -> dict:
-        reconstruction_type = 'reconstructed_image' if self.sliding_window else 'reconstructed_patches'
+        reconstruction_type = (
+            "reconstructed_image" if self.sliding_window else "reconstructed_patches"
+        )
         outputs = self.infere(batch)  # val metrics are calculated in image space
         # reconstructed = outputs[-1]
         first_task = list(self.task_modules.keys())[0]
@@ -235,7 +270,9 @@ class MAEModularTrainer(ModularTrainer):
             * self.cfg.training.log_metrics_every_nth_val
         ) == 0:
             for task, task_module in self.task_modules.items():
-                task_metrics = task_module.comp_metrics(outputs, batch, reconstruction_type)
+                task_metrics = task_module.comp_metrics(
+                    outputs, batch, reconstruction_type
+                )
                 for name, metric_value in task_metrics.items():
                     self.log(
                         f"val/{name}/{task}",
@@ -275,6 +312,9 @@ class MAEModularTrainer(ModularTrainer):
             return batch, selected_with_masked, outputs[reconstruction_type]
 
     def validation_epoch_end(self, outputs) -> None:
+        reconstruction_type = (
+            "reconstructed_image" if self.sliding_window else "reconstructed_patches"
+        )
         # log here on one gpu only
         # log visualization if n-th epoch
         if self.trainer.is_global_zero:
@@ -283,55 +323,81 @@ class MAEModularTrainer(ModularTrainer):
                 * self.cfg.training.log_images_every_nth_val
             ) == 0:
                 batch, inputs, outputs = outputs[0]
-                fig = self.visualize(batch, inputs, outputs)
+                fig = self.visualize(
+                    batch, inputs, outputs, reconstruction_type=reconstruction_type
+                )
 
                 if self.logger:
                     self.logger.log_image(key="reconstructions", images=[fig])
 
     def on_test_epoch_start(self) -> None:
-        self.random_batch_idx = randint(
-            0, len(self.trainer.test_dataloaders[0]) - 1
-        )
-        self.random_idx = randint(
-            0, self.trainer.test_dataloaders[0].batch_size - 1
-        )
+        self.random_batch_idx = randint(0, len(self.trainer.test_dataloaders[0]) - 1)
+        self.random_idx = randint(0, self.trainer.test_dataloaders[0].batch_size - 1)
+        self.test_results = []
 
     def test_step(self, batch: dict, batch_idx: int) -> dict:
-        reconstruction_type = 'reconstructed_image' if self.sliding_window else 'reconstructed_patches'
+        reconstruction_type = (
+            "reconstructed_image" if self.sliding_window else "reconstructed_patches"
+        )
         outputs = self.infere(batch)  # val metrics are calculated in image space
         # reconstructed = outputs[-1]
         first_task = list(self.task_modules.keys())[0]
         batch_size = outputs[reconstruction_type][first_task].shape[0]
 
-        # Compute validation metrics if nth epoch
+        batch_results = []
+        total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
         for task, task_module in self.task_modules.items():
+            task_results = {"batch_idx": batch_idx, "task": task}
+            # compute test metrics
             task_metrics = task_module.comp_metrics(outputs, batch, reconstruction_type)
             for name, metric_value in task_metrics.items():
+                task_results[name] = (
+                    metric_value.item()
+                    # if isinstance(metric_value, torch.Tensor)
+                    # else metric_value
+                )
                 self.log(
-                    f"test/{name}/{task}",
+                    f"test/{self.checkpoint_name}/{self.test_exclude}/{name}/{task}",
                     metric_value,
                     on_epoch=True,
                     sync_dist=True,
                     batch_size=batch_size,
                 )
 
-        # Compute validation loss
-        total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
-        for task, task_module in self.task_modules.items():
+            # Compute test loss
             pred = outputs[reconstruction_type][task]
             target = batch[task]
             loss_val = task_module.loss(pred, target)
             total_loss += loss_val * self.task_loss_weights[task]
+            # log los for each task
+            task_results["loss"] = (
+                # loss_val.item() if isinstance(loss_val, torch.Tensor) else loss_val
+                loss_val.item()
+            )
             self.log(
-                f"loss/test/{task}",
+                f"loss/test/{self.checkpoint_name}/{self.test_exclude}/{task}",
                 loss_val,
                 on_step=False,
                 on_epoch=True,
                 sync_dist=True,
                 batch_size=batch_size,
             )
+            batch_results.append(task_results)
+
+        # for task, task_module in self.task_modules.items():
+        # log combined (weighted) loss
+        batch_results.append(
+            {
+                "batch_idx": batch_idx,
+                "loss": (
+                    total_loss.item()
+                    # if isinstance(total_loss, torch.Tensor)
+                    # else total_loss
+                ),
+            }
+        )
         self.log(
-            "loss/test",
+            f"loss/test/{self.checkpoint_name}/{self.test_exclude}",
             total_loss,
             on_step=False,
             on_epoch=True,
@@ -339,15 +405,30 @@ class MAEModularTrainer(ModularTrainer):
             batch_size=batch_size,
         )
 
+        self.test_results += batch_results
+
         if batch_idx == self.random_batch_idx:
             self.visualize(
                 batch, outputs["selected_patches"], outputs[reconstruction_type]
             )
 
+    # def test_epoch_end(self, outputs) -> None:
+    #     reconstruction_type = 'reconstructed_image' if self.sliding_window else 'reconstructed_patches'
+    #     # log here on one gpu only
+    #     # log visualization if n-th epoch
+    #     if self.trainer.is_global_zero:
+    #             batch, inputs, outputs = outputs[0]
+    #             fig = self.visualize(batch, inputs, outputs, reconstruction_type=reconstruction_type)
+
+    #             if self.logger:
+    #                 self.logger.log_image(key=f"test{self.test_exclude}-reconstructions", images=[fig])
+
     def visualize(self, batch, inputs, outputs):
         # combine tasks in input and output tasks:
         # all_tasks = list(set(self.input_tasks + self.output_tasks))
-        all_tasks = list(self.input_tasks) + [task for task in self.output_tasks if task not in self.input_tasks]
+        all_tasks = list(self.input_tasks) + [
+            task for task in self.output_tasks if task not in self.input_tasks
+        ]
         n_tasks = len(all_tasks)
         fig, axs = plt.subplots(n_tasks, 3, figsize=(5 * 3, 5 * n_tasks))
 
@@ -363,7 +444,7 @@ class MAEModularTrainer(ModularTrainer):
                     vmax=1,
                 )
                 batch_ax.set_title(f"ground truth - {task}")
-                
+
                 in_slice = inputs[task].shape[-1] // 2
                 input_ax.imshow(
                     inputs[task][self.random_idx, 0, ..., in_slice].detach().cpu(),
@@ -382,8 +463,8 @@ class MAEModularTrainer(ModularTrainer):
     def load_model_checkpoints(
         self, checkpoint_path: str, load_input_adapters=None, load_output_adapters=None
     ):
-        
-        # tensors are loaded to the same device they were used in the 
+
+        # tensors are loaded to the same device they were used in the
         # checkpoint, if cdda is available, otherwise to cpu
         map_location = None if torch.cuda.is_available() else torch.device("cpu")
 
@@ -391,15 +472,15 @@ class MAEModularTrainer(ModularTrainer):
         state_dict = self.state_dict()
         model_patchified_dim = self.model.patchified_dim
 
-        # load the checkpoint file 
+        # load the checkpoint file
         checkpoint = torch.load(
             checkpoint_path, map_location=map_location, weights_only=False
         )
-        
+
         # extract state_dict from checkpoint file
         checkpoint_state_dict = checkpoint["state_dict"]
 
-        # get hyperparameters, needed for positional embedding interpolation 
+        # get hyperparameters, needed for positional embedding interpolation
         checkpoint_model_img_size = checkpoint["hyper_parameters"]["model"][
             "model_params"
         ]["img_size"]
@@ -422,26 +503,26 @@ class MAEModularTrainer(ModularTrainer):
         exclude_loading += [] if load_input_adapters is None else ["input_adapters"]
         exclude_loading += [] if load_output_adapters is None else ["output_adapters"]
 
-        # iterate over checkpoint state dict and "insert" existing weights into 
-        # model state dict. Elements / Adapters that do not exist in the 
+        # iterate over checkpoint state dict and "insert" existing weights into
+        # model state dict. Elements / Adapters that do not exist in the
         # checkpoint state dict are used unchanged randomly initialized.
         for key in checkpoint_state_dict.keys():
-            # if not in any special rules, just load checkpoint_state into 
-            # model state dict. 
+            # if not in any special rules, just load checkpoint_state into
+            # model state dict.
             if not any([ex in key for ex in exclude_loading]):
                 state_dict[key] = checkpoint_state_dict[key]
-            # special rules for input adapters, if specified in 
+            # special rules for input adapters, if specified in
             # load_input_adapters
             elif ("input_adapters" in key) and (load_input_adapters is not None):
                 if any([adapter in key for adapter in load_input_adapters]):
-                    # as long as the adapter checkpoint is a subset of keys 
+                    # as long as the adapter checkpoint is a subset of keys
                     # from the model checkpoint, it can be loaded.
                     state_dict[key] = (
                         check_and_interpolate_pos_embed(checkpoint_state_dict[key])
                         if "pos_embed" in key
                         else checkpoint_state_dict[key]
                     )
-            # special rules for output adapters, if specified in 
+            # special rules for output adapters, if specified in
             # load_output_adapters
             elif ("output_adapters" in key) and (load_output_adapters is not None):
                 if any([adapter in key for adapter in load_output_adapters]):
@@ -476,10 +557,10 @@ class MAEModularTrainer(ModularTrainer):
                 for param in self.model.parameters():
                     param.requires_grad = False
             if part == "input_adapters_proj":
-                for param in self.model.input_adapters.named_parameters(): 
-                    if 'proj'in param[0]: 
+                for param in self.model.input_adapters.named_parameters():
+                    if "proj" in param[0]:
                         param[1].requires_grad = False
             if part == "output_adapters_proj":
-                for param in self.model.output_adapters.named_parameters(): 
-                    if 'out_proj'in param[0]: 
+                for param in self.model.output_adapters.named_parameters():
+                    if "out_proj" in param[0]:
                         param[1].requires_grad = False

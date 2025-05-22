@@ -1,156 +1,183 @@
-from notebooks.utils import *
+from pathlib import Path
+import os
 import argparse
-from tqdm import tqdm
-from util.sw_inferer import MultiMAESlidingWindowInferer
-from torchmetrics.image import PeakSignalNoiseRatio, StructuralSimilarityIndexMeasure
+from typing import Union
+
+import torch
+from pytorch_lightning.trainer import Trainer
+import hydra
+from omegaconf import OmegaConf, DictConfig, open_dict
 import pandas as pd
 
-def evaluate_sw_recon(trainer, loader, tasks, mask_ratio, eval_perc, evaluate_patches=False): 
-    psnr = PeakSignalNoiseRatio().to(device)
-    ssim = StructuralSimilarityIndexMeasure().to(device)
+from util import init_trainer, wandblogger
+from data.create_datasets import get_datasets, get_dataloaders
+from config import load_config_store
 
-    sw_interface = MultiMAESlidingWindowInferer(seg_type="seg", 
-                                                input_tasks=tasks, 
-                                                output_tasks=tasks, 
-                                                patch_size=trainer.model.img_size,
-                                                overlap=0.0, 
-                                                offset=0,
-                                                device=device, 
-                                                return_patches=evaluate_patches
-                                                )
+load_config_store()
 
-    trainer.model.mask_ratio = mask_ratio
-    trainer.model.use_dirichlet = False
+device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
-    psnr_results = []
-    ssim_results = []
-    psnr_patch_results = [] if evaluate_patches else None
-    ssim_patch_results = [] if evaluate_patches else None
-    datasets = []
-    ids = [] 
+def reresolve_path(path: Union[str, Path]): 
+    if isinstance(path, str): 
+        path = Path(path)
+    parts = list(path.parts)
+    repo_name = 'multimae-for-brain-mri' 
+    if repo_name in parts: 
+        path = Path(".").joinpath(*parts[parts.index(repo_name) + 1:]).resolve()
+    return path
+    
+def resolve_dataset_paths(cfg): 
+    variables_to_resolve = [
+        'train_paths_json', 
+        'val_paths_json',
+        'test_paths_json',
+        'label_csv',
+    ]
+    
+    for variable in variables_to_resolve: 
+        value = cfg['datasets'].get(variable, None)
+        if value is not None: 
+            cfg['datasets'][variable] = reresolve_path(value)
+    return cfg
 
-    total_batches = len(loader)
+def get_absolute_path(dest: Union[str, Path] = None, src: Union[str, Path] = None): 
+    # use current working directory if src is None
+    src = Path.cwd() if src is None else src 
 
-    n_batches = int(total_batches * eval_perc)
-    loader = iter(loader)
-    for batch in tqdm(range(n_batches)):
-        batch = next(loader)
-        datasets.append(batch['dataset'])
-        ids.append(batch['patient_id'])
-        # load the batch to the device
-        batch = {k: v.to(device) for k, v in batch.items() if isinstance(v, torch.Tensor)}
-        with torch.no_grad(): 
-            sw_preds = sw_interface.forward(batch, trainer.model)
-        psnr_values = []
-        ssim_values = []
-
-        psnr_patch_values = []
-        ssim_patch_values = []
-        
-        # print(len(sw_preds['reconstructed_patches']))
-        # print(sw_preds['reconstructed_patches'][0].keys())
-        # print(len(sw_preds['patches']))
-        # print(sw_preds['patches'][0].keys())
-        
-        for idx, task in enumerate(tasks): 
-            pred = sw_preds['reconstructed_image'][task][:, 0]
-            # target = sw_preds['selected_patches'][task]
-            target = batch['images'][:, idx]
-            psnr_values.append(psnr(pred, target))
-            ssim_values.append(ssim(pred, target))
-            sample_psnr_patch_values = []
-            sample_ssim_patch_values = []
-            
-            if evaluate_patches: 
-                for i in range(len(sw_preds['reconstructed_patches'])): 
-                    pred = sw_preds['reconstructed_patches'][i][task][:, 0]
-                    target = sw_preds['patches'][i][task].squeeze(1)
-                    sample_psnr_patch_values.append(psnr(pred, target))
-                    sample_ssim_patch_values.append(ssim(pred, target))
-                sample_psnr_patch_values = torch.stack(sample_psnr_patch_values)
-                sample_ssim_patch_values = torch.stack(sample_ssim_patch_values)
-                psnr_patch_values.append(sample_psnr_patch_values[None, :])
-                ssim_patch_values.append(sample_ssim_patch_values[None, :])
-            
-        psnr_results.append(torch.Tensor(psnr_values))
-        ssim_results.append(torch.Tensor(ssim_values))
-        if evaluate_patches: 
-            psnr_patch_results.append(torch.cat(psnr_patch_values, dim=0))
-            ssim_patch_results.append(torch.cat(ssim_patch_values, dim=0))
-        break
-         
-    ret = {
-        'PSNR': torch.cat([r[None, :] for r in psnr_results], dim=0).mean(dim=0), 
-        'psnr_results': psnr_results,
-        'psnr_patch_results': psnr_patch_results,
-        'SSIM': torch.cat([r[None, :] for r in ssim_results], dim=0).mean(dim=0), 
-        'ssim_results': ssim_results,
-        'ssim_patch_results': ssim_patch_results,
-        'datasets': datasets, 
-        'ids': ids,
-    }
-       
-    print(f"{ret['PSNR']=}") 
-    print(f"{ret['SSIM']=}") 
-    return ret
+    dest = dest if isinstance(dest, Path) else Path(dest)
+    src = src if isinstance(src, Path) else Path(src)
+    
+    # get absolute paths as strings if paths are relative
+    # we need paths as strings since this code was developed with Python 3.10 
+    # and thus Path.relative_to(...) doesn't support walk_up. 
+    # Hence this code uses os.path.relpath which requires strings not Path
+    src = str(src.resolve())
+    dest = str(dest.resolve())
+    rel_path = os.path.relpath(dest, src)
+    return Path(rel_path)
+    
+def test(base, exclude, test_path, checkpoint_name): 
+    base.set_test_type(exclude=exclude, checkpoint_name=checkpoint_name)
+    
+    trainer = Trainer(**trainer_opts)
+    trainer.test(base, test_loader)
+    
+    exclude_str = base.test_exclude
+    test_path.mkdir(parents=True, exist_ok=True)
+    results_file = test_path.joinpath(f"sw-results-{exclude_str}.csv") 
+    print(f"Saving results at {results_file}")
+    pd.DataFrame(base.test_results).to_csv(results_file)
 
 if __name__ == "__main__":
     # argparse: experiment path and checkpoint file: 
     parser = argparse.ArgumentParser(description='Sliding Window Evaluation')
-    parser.add_argument('--name', type=str, required=True, help='Name of experiment in checkpoints folder')
-    parser.add_argument('--checkpoint', type=str, required=True, help='Name of checkpoint file')
-    
+    parser.add_argument('--name', '-n', type=str, required=True, help='Name of experiment in checkpoints folder')
+    parser.add_argument('--checkpoint', '-c', type=str, help='Name of checkpoint file', default='best_model.ckpt')
+    parser.add_argument('--data-cfg', '-d', type=str, required=True, help='Name of data config')
+    parser.add_argument('--batchsize', '-b', type=int, required=False, help='Batchsize', default=None)
+    parser.add_argument('--exclude', '-e', type=str, action='append', required=False, help='Which modality to exclude. ALL will exclude all once and once None.', default=None)
+    parser.add_argument('--exclude-type', '-t', type=str, required=False, help='Can be single or multi. Single runs each exclude task seprrately, multi does all of them at once.', default='single')
+    parser.add_argument('--gpus', '-g', type=int, required=False, help='Number of GPUs to be used.', default=1)
+ 
     args = parser.parse_args()
     experiment_name = args.name
     checkpoint = args.checkpoint
+    data_cfg = args.data_cfg
+    batch_size = args.batchsize
+    exclude = args.exclude
+    exclude_type = args.exclude_type
+    n_gpus = args.gpus
     
-    mask_ratios = {
-        'full' : 0.0, 
-        't1_loo': {'t1': 1.0, 't1c': 0.0, 't2': 0.0, 'fla': 0.0},
-        't1c_loo': {'t1': 0.0, 't1c': 1.0, 't2': 0.0, 'fla': 0.0},
-        't2_loo': {'t1': 0.0, 't1c': 0.0, 't2': 1.0, 'fla': 0.0},
-        'fla_loo': {'t1': 0.0, 't1c': 0.0, 't2': 0.0, 'fla': 1.0},  
+    # strip .ckpt
+    if checkpoint.endswith('.ckpt'): 
+        checkpoint = checkpoint[:-5]
+    
+    experiment_path = Path(experiment_name)
+    # this is so convoluted, but this way we ensure that experiment path is relative, 
+    # which is necessary for hydra to instantiate!
+    experiment_path = get_absolute_path(experiment_path)
+    checkpoint_file = experiment_path.joinpath('checkpoints', f"{checkpoint}.ckpt")
+    test_path = experiment_path.joinpath('test', checkpoint)
+    
+    print(f"{f' settings ':=^80}")
+    indent=18
+    print(f"{'Experiment Path:':<{indent}}{experiment_path}")
+    print(f"{'Checkpoint File:':<{indent}}{checkpoint_file}")
+    print(f"{'Test Path:':<{indent}}{test_path}")
+    print(f"{'Data Config Name:':<{indent}}{data_cfg}")
+    print(f"{'Exclude Tasks:':<{indent}}{exclude}")
+    print(f"{'Exclude Type:':<{indent}}{exclude_type}")
+    print(f"{'Number of GPUs:':<{indent}}{n_gpus}")
+    print('=' * 80)
+    
+    
+    
+    with hydra.initialize(version_base=None, config_path=str(experiment_path)):
+        cfg = hydra.compose(config_name='config.yaml')
+    
+    cfg = resolve_dataset_paths(cfg)
+    seg_type = cfg.datasets.get('seg_type', 'seg') 
+    input_tasks=cfg.model.model_params.get('input_tasks')
+    output_tasks=cfg.model.model_params.get('output_tasks')
+    seg_channels = cfg.model.model_params.get('num_seg_classes', 1)
+    img_size = cfg.model.model_params.get('img_size')
+    with open_dict(cfg): 
+        cfg['transforms']['sliding_window'] = DictConfig({
+            'seg_type': seg_type, 
+            'seg_channels': seg_channels,
+            'input_tasks': input_tasks,  
+            'output_tasks': output_tasks,  
+            'patch_size': img_size,
+            'overlap': 0.0, 
+            'offset': 0,
+            'device': 'cuda'
+        })
+    
+    if data_cfg is None:
+        data_cfg = cfg
+    else:
+        with hydra.initialize(version_base=None, config_path='config'):
+            data_cfg = hydra.compose(config_name=data_cfg)
+    
+    # ensure data has the same shape
+    data_cfg.datasets.combined_image = cfg.datasets.combined_image
+    data_cfg.loader.num_workers = 0
+    if batch_size is not None: 
+        data_cfg.loader.batch_size.test = batch_size
+
+    # load test_data
+    train_val_data, test_data, train_transforms, test_transforms = get_datasets(data_cfg)
+    _, _, test_loader = get_dataloaders(
+        data_cfg, train_val_data, test_data, train_transforms, test_transforms
+    )
+    
+    base = init_trainer(cfg)
+
+     
+    # if exclude == ['ALL'], set exclude = [input_tasks] + [None]
+    if exclude == ['ALL']: 
+        exclude = base.input_tasks + [None]
+        print(f"Exclude ALL: set exclude to: {exclude}")
+    
+    
+    trainer_opts = {
+        "accelerator": "gpu" if cfg.general.gpus else "cpu",
+        "devices": n_gpus, # test on one device
+        "strategy": "ddp" if n_gpus > 1 else None,
+        ##"logger": False # just write on csv (maybe improve later & do with wandb)
+        # "num_sanity_val_steps": 0, 
     }
-    perc = {
-        'full': 0.5,
-        't1_loo': 0.2,
-        't1c_loo': 0.2,
-        't2_loo': 0.2,
-        'fla_loo': 0.2,
-    }
-    tasks = ['t1', 't1c', 't2', 'fla']
+    if cfg.general.log_wandb:
+        logger = wandblogger(cfg, cfg.general.log_pth)
+        trainer_opts["logger"] = logger
     
-    # for segmentation tasks with multiple labels:
-    data_cfg = load_cfg("dataloader_multilabel", config_path="config", not_called_from_notebook=True)
-
-    # for SW, combine all images into one is necessary
-    data_cfg.datasets.combined_image = True 
-
-    # load dataloaders 
-    train_loader, val_loader, test_loader = load_loaders(data_cfg, batch_size=2, root_dir=".")
-    # batch = load_batch(test_loader, device=device)
+    base.load_model_checkpoints(checkpoint_file)
     
-    cfg, name = load_experiment(f"checkpoints/{experiment_name}", f"{checkpoint}.ckpt", not_called_from_notebook=True)
-    trainer = load_trainer_model(cfg, name, device=device)
-    
-    results = {}
-
-    for title, mask_ratio in mask_ratios.items(): 
-        print(f"\n{title}")
-        eval_perc = perc[title]
-        print(f"eval perc: {eval_perc}")
-        
-        results[title] = evaluate_sw_recon(trainer, test_loader, tasks, mask_ratio, eval_perc, evaluate_patches=False)
-
-    tmp_psnr_results = results['fla_loo']['psnr_results']
-    tmp_ssim_results = results['fla_loo']['ssim_results']
-    datasets = results['fla_loo']['datasets']
-
-    datasets_df = pd.DataFrame([d[0] for d in datasets], columns=['dataset'])
-    psnr_df = pd.DataFrame(torch.cat([r[None, :] for r in tmp_psnr_results], dim=0), columns=['psnr_t1', 'psnr_t1c', 'psnr_t2', 'psnr_fla'])
-    ssim_df = pd.DataFrame(torch.cat([r[None, :] for r in tmp_ssim_results], dim=0), columns=['ssim_t1', 'ssim_t1c', 'ssim_t2', 'ssim_fla'])
-
-    df = pd.concat([datasets_df, psnr_df, ssim_df], axis=1)
-    # df = pd.concat([datasets_df, ssim_df], axis=1)
-    print(df)
-    # df.groupby('dataset').mean().T.plot.bar(legend=False)
+    if exclude_type == 'single': 
+        for task in exclude: 
+            print(f"{f' exclude {task} ':=^80}")
+            test(base, exclude=[task], test_path=test_path, checkpoint_name=checkpoint)
+    elif exclude_type == 'multi': 
+        test(base, exclude=exclude, test_path=test_path, checkpoint_name=checkpoint)
+    else:
+        raise NotImplementedError

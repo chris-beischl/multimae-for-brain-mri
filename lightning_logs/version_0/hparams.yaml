@@ -1,0 +1,349 @@
+model:
+  model_params:
+    img_size:
+    - 40
+    - 44
+    - 36
+    patch_size: 4
+    embed_dim: 768
+    num_heads: 12
+    depth: 12
+    mask_ratio: 0.75
+    use_dirichlet: true
+    decoder_reconstruct_rate: 1.0
+    encoder_pos_embed_type: perceptron
+    decoder_pos_embed_type: perceptron
+    decoder_depth: 3
+    decoder_num_heads: 4
+    decoder_embed_dim: 256
+    use_x_attn_block: true
+    input_tasks:
+    - t1
+    - t1c
+    - t2
+    - fla
+    - seg
+    output_tasks:
+    - t1
+    - t1c
+    - t2
+    - fla
+    - seg
+    attn_type: full
+    dirichlet_alpha: 1.0
+    global_img_size:
+    - 240
+    - 240
+    - 160
+    num_seg_classes: 3
+    seg_output_adapter_type: unetr
+    unetr_use_input: false
+    multilabel: true
+    leave_one_out: true
+    input_has_learnable_embed: true
+  pretrain_path: null
+  pretrain_input_adapters: null
+  pretrain_output_adapters: null
+  only_masked_loss: false
+  model_name: multimae
+train_transforms:
+  RandZoomd:
+    keys:
+    - images
+    - seg
+    - synthseg
+    - synthseg_coarse
+    allow_missing_keys: true
+    prob: 0.2
+    min_zoom: 1.0
+    max_zoom: 1.4
+    mode:
+    - trilinear
+    - nearest-exact
+    - nearest-exact
+    - nearest-exact
+  RandFlipd:
+    keys:
+    - images
+    - seg
+    - synthseg
+    - synthseg_coarse
+    allow_missing_keys: true
+    prob: 0.2
+    spatial_axis:
+    - 0
+    - 1
+  RandAdjustContrastd:
+    keys:
+    - images
+    allow_missing_keys: true
+    prob: 0.2
+    gamma:
+    - 1.0
+    - 2.0
+    retain_stats: true
+norm_transforms:
+  ScaleIntensityRangePercentilesd:
+    keys: images
+    lower: 0.5
+    upper: 99.5
+    b_min: -1
+    b_max: 1
+    clip: true
+    relative: false
+    channel_wise: true
+shape_transforms:
+  ScaleIntensityRangePercentilesd:
+    keys: images
+    lower: 0.5
+    upper: 99.5
+    b_min: -1
+    b_max: 1
+    clip: true
+    relative: false
+    channel_wise: true
+  CenterSpatialCropd:
+    keys:
+    - images
+    - seg
+    - synthseg
+    - synthseg_coarse
+    allow_missing_keys: true
+    roi_size:
+    - 160
+    - 176
+    - 144
+  RandCropByPosNegLabeld:
+    keys:
+    - images
+    - seg
+    - synthseg
+    - synthseg_coarse
+    allow_missing_keys: true
+    spatial_size:
+    - 40
+    - 44
+    - 36
+    label_key: seg
+    image_key: images
+    image_threshold: -1
+    pos: 1
+    neg: 1
+  ConvertBraTSClassesToMultiLabelsd:
+    keys:
+    - seg
+name: pre-xseg_MultiMAE-fattn-xUNETR_P4_M-dir75-loo_P-E-perc-D-perc
+general:
+  train: true
+  test: false
+  gpus: 4
+  log_wandb: true
+  seed: 0
+  log_pth: /vol/miltank/projects/bratsmets/multimae_project/logs/pre-xseg_MultiMAE-fattn-xUNETR_P4_M-dir75-loo_P-E-perc-D-perc/iisfd8az
+  run_id: iisfd8az
+  training_type: modular
+datasets:
+  train_paths_json: !!python/object/apply:pathlib.PosixPath
+  - /
+  - home
+  - cbeischl
+  - multimae-for-brain-mri
+  - datasets
+  - paths_all_train.json
+  val_paths_json: !!python/object/apply:pathlib.PosixPath
+  - /
+  - home
+  - cbeischl
+  - multimae-for-brain-mri
+  - datasets
+  - paths_all_val.json
+  test_paths_json: !!python/object/apply:pathlib.PosixPath
+  - /
+  - home
+  - cbeischl
+  - multimae-for-brain-mri
+  - datasets
+  - paths_all_test.json
+  label_csv: !!python/object/apply:pathlib.PosixPath
+  - /
+  - home
+  - cbeischl
+  - multimae-for-brain-mri
+  - datasets
+  - labels_all.csv
+  label_name: gbm_vs_met
+  cache_dir: null
+  cached_dataset: false
+  preprocessed_dataset: false
+  use_orientation_transform: false
+  sequences_to_use:
+  - t1
+  - t1c
+  - t2
+  - fla
+  - seg
+  seg_type: seg
+  combined_seg: false
+  combined_seg_key: synthseg_coarse
+  combined_seg_shift: 60
+  combined_image: false
+loader:
+  num_workers: 16
+  batch_size:
+    train: 16
+    test: 16
+  shuffle:
+    train: true
+    test: false
+transforms:
+  train:
+    RandZoomd:
+      keys:
+      - images
+      - seg
+      - synthseg
+      - synthseg_coarse
+      allow_missing_keys: true
+      prob: 0.2
+      min_zoom: 1.0
+      max_zoom: 1.4
+      mode:
+      - trilinear
+      - nearest-exact
+      - nearest-exact
+      - nearest-exact
+    RandFlipd:
+      keys:
+      - images
+      - seg
+      - synthseg
+      - synthseg_coarse
+      allow_missing_keys: true
+      prob: 0.2
+      spatial_axis:
+      - 0
+      - 1
+    RandAdjustContrastd:
+      keys:
+      - images
+      allow_missing_keys: true
+      prob: 0.2
+      gamma:
+      - 1.0
+      - 2.0
+      retain_stats: true
+  test: {}
+  norm: {}
+  shape:
+    ScaleIntensityRangePercentilesd:
+      keys: images
+      lower: 0.5
+      upper: 99.5
+      b_min: -1
+      b_max: 1
+      clip: true
+      relative: false
+      channel_wise: true
+    CenterSpatialCropd:
+      keys:
+      - images
+      - seg
+      - synthseg
+      - synthseg_coarse
+      allow_missing_keys: true
+      roi_size:
+      - 160
+      - 176
+      - 144
+    RandCropByPosNegLabeld:
+      keys:
+      - images
+      - seg
+      - synthseg
+      - synthseg_coarse
+      allow_missing_keys: true
+      spatial_size:
+      - 40
+      - 44
+      - 36
+      label_key: seg
+      image_key: images
+      image_threshold: -1
+      pos: 1
+      neg: 1
+    ConvertBraTSClassesToMultiLabelsd:
+      keys:
+      - seg
+  sliding_window:
+    seg_type: seg
+    input_tasks:
+    - t1
+    - t1c
+    - t2
+    - fla
+    - seg
+    output_tasks:
+    - t1
+    - t1c
+    - t2
+    - fla
+    - seg
+    patch_size: 4
+    overlap: 0.0
+    offset: 0
+    device: cuda
+training:
+  num_epochs: 1200
+  grad_acc_steps: 1
+  continue_epoch: null
+  ckpt_frequency: 200
+  overfit: null
+  loss:
+    loss_instances:
+    - MSELoss: {}
+    - MSELoss: {}
+    - MSELoss: {}
+    - MSELoss: {}
+    - DiceLoss:
+        include_background: true
+        to_onehot_y: false
+        softmax: false
+        sigmoid: true
+    loss_weights:
+    - 0.2
+    - 0.2
+    - 0.2
+    - 0.2
+    - 0.2
+    repeat_inputs: false
+  optimizer:
+    AdamW:
+      lr: 0.0001
+      weight_decay: 0.05
+  scheduler:
+    ReduceLROnPlateau:
+      mode: min
+      factor: 0.1
+      patience: 10
+  monitoring:
+    monitor: loss/val
+    frequency: 5
+  early_stopping: null
+  log_images_every_nth_val: 1
+  log_metrics_every_nth_val: 5
+  additional_args: {}
+  gradient_clip_val: 0.5
+  gradient_clip_algorithm: norm
+  profiler: null
+  freeze_weights: null
+  tasks:
+    type:
+    - t1: MultiMAEAutoencoderModule
+    - t1c: MultiMAEAutoencoderModule
+    - t2: MultiMAEAutoencoderModule
+    - fla: MultiMAEAutoencoderModule
+    - seg: MultiMAEMultilabelSegmentationModule
+metrics: {}
+testing:
+  test_epoch: null
+  checkpoint_path: null
