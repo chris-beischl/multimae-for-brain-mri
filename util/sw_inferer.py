@@ -121,7 +121,6 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
     def forward(self, batch, predictor):
         # need to merge everything because splitter can work on one image at a time
         if "images" in batch: 
-            pass
             img = batch["images"]
         else: 
             img = torch.cat([batch[task] for task in self.input_tasks_no_seg], dim=1)

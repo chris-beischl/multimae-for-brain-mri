@@ -48,7 +48,7 @@ class TaskModule(pl.LightningModule):
         pass 
     
     @abstractmethod
-    def comp_metrics(self, outputs: dict, batch: dict) -> dict:
+    def comp_metrics(self, outputs: dict, batch: dict, reconstruction_type: bool) -> dict:
         pass
 
     @abstractmethod
@@ -121,9 +121,9 @@ class MultiMAEAutoencoderModule(TaskModule):
 
         return self.loss(reconstructed, target)
 
-    def comp_metrics(self, outputs, batch):
+    def comp_metrics(self, outputs, batch, reconstruction_type: str = "reconstructed_patches"):
         metric_results = {}
-        pred = outputs["reconstructed_patches"][self.task]
+        pred = outputs[reconstruction_type][self.task]
         target = batch[self.task]
         for name, metric in self.metrics.items():
             if target.device != metric.device:
@@ -253,8 +253,8 @@ class MultiMAESegmentationModule(TaskModule):
 
         return self.loss(reconstructed, target)
 
-    def comp_metrics(self, outputs, batch) -> dict:
-        pred = outputs["reconstructed_patches"][self.task].long()
+    def comp_metrics(self, outputs, batch, reconstruction_type: str = "reconstructed_patches") -> dict:
+        pred = outputs[reconstruction_type][self.task].long()
         target = batch[self.task].long()
         metric_results = {}
         pred = pred.sigmoid() > 0.5 if self.multilabel else pred.argmax(dim=1, keepdim=True)
