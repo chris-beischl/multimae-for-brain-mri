@@ -6,7 +6,7 @@ from typing import Union
 import torch
 from pytorch_lightning.trainer import Trainer
 import hydra
-from omegaconf import OmegaConf, DictConfig, open_dict
+from omegaconf import DictConfig, open_dict
 import pandas as pd
 
 from util import init_trainer, wandblogger
@@ -56,7 +56,7 @@ def get_absolute_path(dest: Union[str, Path] = None, src: Union[str, Path] = Non
     rel_path = os.path.relpath(dest, src)
     return Path(rel_path)
     
-def test(base, exclude, test_path, checkpoint_name): 
+def test(base, exclude, test_path, checkpoint_name, sliding_window): 
     base.set_test_type(exclude=exclude, checkpoint_name=checkpoint_name)
     
     trainer = Trainer(**trainer_opts)
@@ -64,23 +64,23 @@ def test(base, exclude, test_path, checkpoint_name):
     
     exclude_str = base.test_exclude
     test_path.mkdir(parents=True, exist_ok=True)
-    results_file = test_path.joinpath(f"sw-results-{exclude_str}.csv") 
-    # if exclude is not None: 
-    # else: 
-    #     results_file = test_path.joinpath(f"sw-results.csv") 
+    filename = f"{'sw-' if sliding_window else ''}results-{exclude_str}.csv"
+    results_file = test_path.joinpath(filename) 
     print(f"Saving results at {results_file}")
     pd.DataFrame(base.test_results).to_csv(results_file)
 
 if __name__ == "__main__":
     # argparse: experiment path and checkpoint file: 
-    parser = argparse.ArgumentParser(description='Sliding Window Evaluation')
+    parser = argparse.ArgumentParser(description='Evaluation')
     parser.add_argument('--name', '-n', type=str, required=True, help='Name of experiment in checkpoints folder')
     parser.add_argument('--checkpoint', '-c', type=str, help='Name of checkpoint file', default='best_model.ckpt')
-    parser.add_argument('--data-cfg', '-d', type=str, required=True, help='Name of data config')
+    parser.add_argument('--data-cfg', '-d', type=str, required=False, help='Name of data config', default=None)
     parser.add_argument('--batchsize', '-b', type=int, required=False, help='Batchsize', default=None)
     parser.add_argument('--exclude', '-e', type=str, action='append', required=False, help='Which modality to exclude. ALL will exclude all once and once None.', default=[None])
     parser.add_argument('--exclude-type', '-t', type=str, required=False, help='Can be single or multi. Single runs each exclude task seprrately, multi does all of them at once.', default='single')
     parser.add_argument('--gpus', '-g', type=int, required=False, help='Number of GPUs to be used.', default=1)
+    parser.add_argument('--sliding-window', '-s', type=bool, required=False, help='Activate sliding window evaluation.', default=False)
+    parser.add_argument('--num-workers', '-w', type=bool, required=False, help='Number of dataloader worker.', default=0)
  
     args = parser.parse_args()
     experiment_name = args.name
@@ -90,6 +90,8 @@ if __name__ == "__main__":
     exclude = args.exclude
     exclude_type = args.exclude_type
     n_gpus = args.gpus
+    sliding_window = args.sliding_window
+    n_workers = args.num_workers
     
     # strip .ckpt
     if checkpoint.endswith('.ckpt'): 
@@ -103,14 +105,16 @@ if __name__ == "__main__":
     test_path = experiment_path.joinpath('test', checkpoint)
     
     print(f"{f' settings ':=^80}")
-    indent=18
+    indent=20
     print(f"{'Experiment Path:':<{indent}}{experiment_path}")
     print(f"{'Checkpoint File:':<{indent}}{checkpoint_file}")
     print(f"{'Test Path:':<{indent}}{test_path}")
     print(f"{'Data Config Name:':<{indent}}{data_cfg}")
+    print(f"{'Use Sliding Window:':<{indent}}{sliding_window}")
     print(f"{'Exclude Tasks:':<{indent}}{exclude}")
     print(f"{'Exclude Type:':<{indent}}{exclude_type}")
     print(f"{'Number of GPUs:':<{indent}}{n_gpus}")
+    print(f"{'Number of Workers:':<{indent}}{n_workers}")
     print('=' * 80)
     
     
@@ -124,17 +128,19 @@ if __name__ == "__main__":
     output_tasks=cfg.model.model_params.get('output_tasks')
     seg_channels = cfg.model.model_params.get('num_seg_classes', 1)
     img_size = cfg.model.model_params.get('img_size')
-    with open_dict(cfg): 
-        cfg['transforms']['sliding_window'] = DictConfig({
-            'seg_type': seg_type, 
-            'seg_channels': seg_channels,
-            'input_tasks': input_tasks,  
-            'output_tasks': output_tasks,  
-            'patch_size': img_size,
-            'overlap': 0.0, 
-            'offset': 0,
-            'device': 'cuda'
-        })
+    
+    if sliding_window: 
+        with open_dict(cfg): 
+            cfg['transforms']['sliding_window'] = DictConfig({
+                'seg_type': seg_type, 
+                'seg_channels': seg_channels,
+                'input_tasks': input_tasks,  
+                'output_tasks': output_tasks,  
+                'patch_size': img_size,
+                'overlap': 0.0, 
+                'offset': 0,
+                'device': 'cuda'
+            })
     
     if data_cfg is None:
         data_cfg = cfg
@@ -144,7 +150,7 @@ if __name__ == "__main__":
     
     # ensure data has the same shape
     data_cfg.datasets.combined_image = cfg.datasets.combined_image
-    data_cfg.loader.num_workers = 0
+    data_cfg.loader.num_workers = n_workers
     if batch_size is not None: 
         data_cfg.loader.batch_size.test = batch_size
 
@@ -155,21 +161,17 @@ if __name__ == "__main__":
     )
     
     base = init_trainer(cfg)
-
      
-    # if exclude == ['ALL'], set exclude = [input_tasks] + [None]
     if exclude == ['ALL']: 
         exclude = base.input_tasks + [None]
         print(f"Exclude ALL: set exclude to: {exclude}")
     
-    
     trainer_opts = {
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
-        "devices": n_gpus, # test on one device
+        "devices": n_gpus, 
         "strategy": "ddp" if n_gpus > 1 else None,
-        ##"logger": False # just write on csv (maybe improve later & do with wandb)
-        # "num_sanity_val_steps": 0, 
     }
+    
     if cfg.general.log_wandb:
         logger = wandblogger(cfg, cfg.general.log_pth)
         trainer_opts["logger"] = logger
@@ -179,8 +181,8 @@ if __name__ == "__main__":
     if exclude_type == 'single': 
         for task in exclude: 
             print(f"{f' exclude {task} ':=^80}")
-            test(base, exclude=[task], test_path=test_path, checkpoint_name=checkpoint)
+            test(base, exclude=[task], test_path=test_path, checkpoint_name=checkpoint, sliding_window=sliding_window)
     elif exclude_type == 'multi': 
-        test(base, exclude=exclude, test_path=test_path, checkpoint_name=checkpoint)
+        test(base, exclude=exclude, test_path=test_path, checkpoint_name=checkpoint, sliding_window=sliding_window)
     else:
         raise NotImplementedError

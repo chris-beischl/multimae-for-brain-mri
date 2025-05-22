@@ -427,7 +427,7 @@ def get_loo_metrics(results, input_tasks, metrics):
     return result_df
 
 def get_recon_loo_metrics(results): 
-    input_tasks = ['t1', 't1c', 't2', 'fla']
+    input_tasks = ['images', 't1', 't1c', 't2', 'fla']
     metrics = ['ssim', 'psnr', 'mse']
     return get_loo_metrics(results, input_tasks, metrics)
 

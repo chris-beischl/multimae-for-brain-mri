@@ -200,6 +200,8 @@ class MAEModularTrainer(ModularTrainer):
 
     def _get_ignore_parameters(self):
         self.ignore_parameters = []
+        if 'encoder_pos_embed_type' not in self.cfg.model.model_params:
+            return 
         if self.cfg.model.model_params.encoder_pos_embed_type == "global_sincos":
             print(f"ignore encoder_pos_embed for checkpoints to save space")
             self.ignore_parameters.append("model.pos_embed")
@@ -417,17 +419,6 @@ class MAEModularTrainer(ModularTrainer):
                 batch, outputs["selected_patches"], outputs[reconstruction_type]
             )
 
-    # def test_epoch_end(self, outputs) -> None:
-    #     reconstruction_type = 'reconstructed_image' if self.sliding_window else 'reconstructed_patches'
-    #     # log here on one gpu only
-    #     # log visualization if n-th epoch
-    #     if self.trainer.is_global_zero:
-    #             batch, inputs, outputs = outputs[0]
-    #             fig = self.visualize(batch, inputs, outputs, reconstruction_type=reconstruction_type)
-
-    #             if self.logger:
-    #                 self.logger.log_image(key=f"test{self.test_exclude}-reconstructions", images=[fig])
-
     def visualize(self, batch, inputs, outputs):
         # combine tasks in input and output tasks:
         # all_tasks = list(set(self.input_tasks + self.output_tasks))
@@ -435,7 +426,7 @@ class MAEModularTrainer(ModularTrainer):
             task for task in self.output_tasks if task not in self.input_tasks
         ]
         n_tasks = len(all_tasks)
-        fig, axs = plt.subplots(n_tasks, 3, figsize=(5 * 3, 5 * n_tasks))
+        fig, axs = plt.subplots(n_tasks, 3, figsize=(5 * 3, 5 * n_tasks), squeeze=False)
 
         for task_idx, task in enumerate(all_tasks):
             if task in batch and not task in self.task_modules:
