@@ -26,6 +26,7 @@ Help()
     echo -e "-c <CPUS_PER_TASK>\t SLURM job number of CPUs per task [Default: $CPUS]" 
     echo -e "-D \t\t\t Activate DEBUG mode, no directory is created and no SLURM job scheduled" 
     # echo -e "-F \t\t\t Config file uses Framework (e.g. SimCLR)" 
+    echo -e "-E \t\t\t Activate evaluation mode, only run eval, no train. Hydra commands parsed with -H are used as eval commands."
     echo -e "-g <N_GPUS>\t\t if set uses GPU (Default: $GPU)"
     echo -e "-G <GPUS_TyPE>\t\t it sets the kind of GPU to use (Default: $GPU, uses whatever is available)"
     echo -e "-H <HYDRA_CMDS>\t\t add hydra commands, if multiple, write them all together in \"first.command, second.command, ...\"!" 

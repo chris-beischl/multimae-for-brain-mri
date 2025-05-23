@@ -45,4 +45,5 @@ recovered_files/
 notebooks/eval_results/*.csv
 *.sh
 !sbatch_train.sh
+!sbatch_eval.sh
 *.out
