@@ -291,28 +291,43 @@ class MultiLabelsToBraTSClasses(Transform):
         return single_channel
 
 class AddCropPositiond(MapTransform):
-    def __init__(self, keys, original_size, target_size, allow_missing_keys = False):
+    def __init__(self, keys, target_size, original_size = None, allow_missing_keys = False):
         super().__init__(keys, allow_missing_keys)
-        original_size = Tensor(original_size)
         target_size = Tensor(target_size)
         self.keys = keys 
+        if original_size is not None: 
+            original_size = Tensor(original_size)
+            self.delta_size = target_size - original_size
+            self.crop_start = self.delta_size // 2
+            self.crop_end = self.crop_start + original_size
         self.original_size = original_size
         self.target_size = target_size
-        self.delta_size = target_size - original_size
-        
-        self.crop_start = self.delta_size // 2
-        self.crop_end = self.crop_start + original_size
         
     def __call__(self, data):
+        if self.original_size is None: 
+            original_size = data[self.keys[0]].shape
+            original_size = Tensor(list(original_size)).int()
+            original_size = original_size[-3:]
+            delta_size = self.target_size - original_size
+            crop_start = delta_size // 2
+            crop_end = crop_start + original_size
+            self.original_size = original_size
+            self.crop_start = crop_start
+            self.crop_end = crop_end
+        else: 
+            crop_start = self.crop_start
+            crop_end = self.crop_end
         for key in self.keys: 
             if key in data: 
                 if f"{key}_crop_start" in data:
                     print("already in data")
-                data[f"{key}_crop_start"] = self.crop_start
-                data[f"{key}_crop_end"] = self.crop_end
+                data[f"{key}_crop_start"] = crop_start
+                data[f"{key}_crop_end"] = crop_end
             else: 
                 if not self.allow_missing_keys: 
                     raise KeyError(f"Specified key '{key}' not found in data.")
+        data['crop_start'] = crop_start
+        data['crop_end'] = crop_end
         return data
 
 class CropForegroundd(CropForegroundd): 
@@ -346,9 +361,14 @@ class CenterSpatialCropd(CenterSpatialCropd):
                 prev_crop_start = data[f"{key}_crop_start"] 
                 data[f"{key}_crop_end"] = prev_crop_start + Tensor([s.stop for s in slices])
                 data[f"{key}_crop_start"] = prev_crop_start + Tensor([s.start for s in slices])
+                # print(f"CenterSpatialCropd: no {key}_crop_start in data")
+                # print(data[f"{key}_crop_end"])
             else:
                 data[f"{key}_crop_start"] = Tensor([s.start for s in slices])
-                data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
+                # data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
+                # print(f"CenterSpatialCropd: {key}_crop_start NOT in data")
+                # print(data[f"{key}_crop_start"])
+                # print(data[f"{key}_crop_end"])
             # print(data[f"{key}_crop_start"])
             # print(data[f"{key}_crop_end"])
         data = super().__call__(data, lazy=lazy)

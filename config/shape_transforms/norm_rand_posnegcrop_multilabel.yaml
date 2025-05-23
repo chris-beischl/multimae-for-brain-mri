@@ -1,0 +1,26 @@
+ScaleIntensityRangePercentilesd: 
+  keys: "images"
+  lower: 0.5
+  upper: 99.5
+  b_min: -1 
+  b_max: 1
+  clip: True
+  relative: False
+  channel_wise: True
+AddCropPositiond: 
+  keys: [images, seg, synthseg, synthseg_coarse] 
+  original_size: [240, 240, 155]
+  target_size: [240, 240, 160]
+  allow_missing_keys: True
+RandCropByPosNegLabeld: 
+  keys: [images, seg, synthseg, synthseg_coarse] 
+  allow_missing_keys: True
+  spatial_size: ${model.model_params.img_size}
+  label_key: seg
+  image_key: images
+  image_threshold: -1
+  pos: 1
+  neg: 1
+ConvertBraTSClassesToMultiLabelsd:
+  keys:
+  - seg

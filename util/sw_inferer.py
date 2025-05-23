@@ -145,9 +145,15 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             # crop_end = torch.tensor(crop_end)[None, :].repeat(img.shape[0], 1)
             images_crop_start = torch.tensor(loc)[None, :].repeat(img.shape[0], 1).float().to(self.device)
             images_crop_end = torch.tensor(crop_end)[None, :].repeat(img.shape[0], 1).float().to(self.device) 
-            if 'images_crop_start' in batch: 
-                images_crop_start += batch['images_crop_start']
-                images_crop_end += batch['images_crop_start']
+            # all crop_startss must begin at the same position, thus we can 
+            # choose any to compute window crop start 
+            crop_start_keys = [key for key in batch.keys() if 'crop_start' in key]
+            images_crop_start += batch[crop_start_keys[0]]
+            images_crop_end += batch[crop_start_keys[0]]
+             
+            # if 'images_crop_start' in batch: 
+            #     images_crop_start += batch['images_crop_start']
+            #     images_crop_end += batch['images_crop_start']
             split_batch = {
                 "images": x,
                 "crop_start": images_crop_start,
