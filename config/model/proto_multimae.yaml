@@ -1,0 +1,32 @@
+model_params:
+  img_size: [160,176,144]
+  patch_size: 16
+  # Vit-B
+
+  # Adapter 
+  # encoder settings 
+  embed_dim: 768
+  depth: 12
+  num_heads: 12
+  # decoder settings
+  decoder_embed_dim: 256
+  decoder_depth: 2
+  decoder_num_heads: 4
+  # tasks
+  input_tasks: ['t1', 't1c', 't2', 'fla']
+  output_tasks: ['t1', 't1c', 't2', 'fla']
+
+  # masking
+  mask_ratio: 0.75 # equal for all modalities
+  use_dirichlet: True
+  dirichlet_alpha: 1.0
+
+  decoder_reconstruct_rate: 1.0
+  
+  # positional embedding 
+  encoder_pos_embed_type: 'sincos'
+  decoder_pos_embed_type: 'perceptron'
+
+  # use full-attention
+  use_x_attn_block: True
+  attn_type: "full"

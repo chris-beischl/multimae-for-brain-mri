@@ -10,4 +10,4 @@ ScaleIntensityRangePercentilesd:
 CenterSpatialCropd: 
   keys: [images, seg, synthseg, synthseg_coarse] 
   allow_missing_keys: True
-  roi_size: [160,176, 144]
+  roi_size: ${model.model_params.img_size}
