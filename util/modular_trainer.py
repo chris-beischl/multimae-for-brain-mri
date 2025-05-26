@@ -319,9 +319,9 @@ class MAEModularTrainer(ModularTrainer):
             return batch, selected_with_masked, outputs[reconstruction_type]
 
     def validation_epoch_end(self, outputs) -> None:
-        reconstruction_type = (
-            "reconstructed_image" if self.sliding_window else "reconstructed_patches"
-        )
+        # reconstruction_type = (
+        #     "reconstructed_image" if self.sliding_window else "reconstructed_patches"
+        # )
         # log here on one gpu only
         # log visualization if n-th epoch
         if self.trainer.is_global_zero:
@@ -331,7 +331,7 @@ class MAEModularTrainer(ModularTrainer):
             ) == 0:
                 batch, inputs, outputs = outputs[0]
                 fig = self.visualize(
-                    batch, inputs, outputs, reconstruction_type=reconstruction_type
+                    batch, inputs, outputs, 
                 )
 
                 if self.logger:
