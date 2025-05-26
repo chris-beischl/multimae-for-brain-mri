@@ -1,0 +1,14 @@
+defaults:
+  - proto_pretrain_cfg_workstation.yaml
+  - model: proto_multimae
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+model: 
+  model_params: 
+    use_x_attn_block: false
+    attn_type: default 
+
+name: proto_no_fattn
+

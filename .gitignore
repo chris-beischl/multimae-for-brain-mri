@@ -33,6 +33,7 @@ checkpoints/
 checkpoints
 outputs/
 config/*.yaml
+!config/proto*.yaml
 .hydra/
 *.log
 *.pt

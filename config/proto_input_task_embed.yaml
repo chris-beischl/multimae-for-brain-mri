@@ -1,0 +1,13 @@
+defaults:
+  - proto_pretrain_cfg_workstation.yaml
+  - model: proto_multimae
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+model: 
+  model_params: 
+    input_has_learnable_embed: True
+
+name: proto_input_task_embed
+

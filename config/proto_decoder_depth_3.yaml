@@ -1,0 +1,13 @@
+defaults:
+  - proto_pretrain_cfg_workstation.yaml
+  - model: proto_multimae
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+model: 
+  model_params: 
+    decoder_depth: 3
+
+name: proto_decoder_depth_3
+

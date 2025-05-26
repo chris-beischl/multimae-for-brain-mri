@@ -1,0 +1,9 @@
+defaults:
+  - proto_pretrain_cfg_workstation.yaml
+  - model: proto_multimae
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+name: proto_default
+

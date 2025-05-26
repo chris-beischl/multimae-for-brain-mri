@@ -1,0 +1,45 @@
+defaults:
+  - train_transforms: default
+  - norm_transforms: scale_intensity_-1_1.yaml
+  - shape_transforms: norm_center
+  # - training: modular_pretraining
+  - base_config
+  - _self_
+
+general: 
+  train: True  
+  test: False  # True
+  gpus: 1 # 1 for GPU, 0 for CPU
+  seed: 0
+  log_pth: ./logs #directory to create a subdirectory for the experiment results
+  # log_pth: /vol/miltank/projects/bratsmets/multimae_project/logs
+  log_wandb: True
+  run_id: null
+  training_type: modular
+
+datasets:
+  cached_dataset: False
+  use_orientation_transform: False
+  train_paths_json: ./datasets/paths_all_train.json 
+  val_paths_json: ./datasets/paths_all_val.json 
+  test_paths_json: ./datasets/paths_all_test.json  
+  sequences_to_use: [t1, t1c, t2, fla, seg]
+  label_csv: ./datasets/labels_all.csv
+
+loader:
+  num_workers: 16
+  batch_size:
+    train: 16 # per gpu, 19 seems to be the max for 48G
+    test: 16
+  shuffle:
+    train: True
+    test: False
+
+transforms:
+  train:
+    ${train_transforms}
+
+  shape: 
+    ${shape_transforms}
+
+testing: {}
