@@ -4,6 +4,8 @@ import torch
 import pytorch_lightning as pl
 import matplotlib.pyplot as plt
 from typing import Dict, Union, List
+from omegaconf.listconfig import ListConfig
+from omegaconf.dictconfig import DictConfig
 
 # for MultiMAEBaseTrainer
 # from models import create_multimae, calc_patchified_dim, interpolate_pos_embed
@@ -22,6 +24,7 @@ from models import (
     patchify,
     shuffle_patches,
 )
+from util.setup_functions import resolve_listconfig_of_dicts
 
 """
 Modular Trainer: 
@@ -85,16 +88,32 @@ class MAEModularTrainer(ModularTrainer):
             if "output_tasks" in cfg.model.model_params
             else cfg.datasets.sequences_to_use
         )
+        
+        # if output_tasks is not just names but names with Tasks or even tasks with 
+        # opts, this exteacts the names from the DictConfig
+        if any([isinstance(key_value, DictConfig) for key_value in self.output_tasks]) is True:
+            self.output_tasks = [key for key, _ in resolve_listconfig_of_dicts(self.output_tasks).items()]
+        
+        print(f"\n{'ModularTrainer: Input Tasks ':=^80}")    
         print(f"{self.input_tasks=}")
+        print(f"\n{'ModularTrainer: Output Tasks ':=^80}")    
         print(f"{self.output_tasks=}")
 
+        print()
+        print(f"\n{'ModularTrainer: _get_model() ':=^80}")    
         self._get_model()
+        print(f"\n{'ModularTrainer: _get_task_types() ':=^80}")    
         self._get_task_types()
+        print(f"\n{'ModularTrainer: _get_task_loss_cfg() ':=^80}")    
         self._get_task_loss_cfg()
+        print(f"\n{'ModularTrainer: _get_task_loss_weights() ':=^80}")    
         self._get_task_loss_weights()
+        print(f"\n{'ModularTrainer: _get_task_modules() ':=^80}")    
         self._get_task_modules()
+        print(f"\n{'ModularTrainer: _get_ignore_parameters() ':=^80}")    
         self._get_ignore_parameters()
 
+        print(f"\n{'ModularTrainer:  ':=^80}")    
         self.sliding_window = (
             "sliding_window" in cfg.transforms and cfg.transforms.sliding_window
         )
@@ -105,11 +124,6 @@ class MAEModularTrainer(ModularTrainer):
                 module=MultiMAESlidingWindowInferer(**cfg.transforms.sliding_window),
             )  # register as module so that lightning transfers to cuda later
             self.infere = lambda x: self.inferer(x, self.model)
-
-        # for task, task_module in self.task_modules.items():
-        #     print(task)
-        #     for name, metric in task_module.metrics.items():
-        #         print(f"{name=}, {metric.device=}")
 
     def set_test_type(
         self,
@@ -151,7 +165,6 @@ class MAEModularTrainer(ModularTrainer):
             for task_type in self.cfg.training.tasks.type
             for task, t in task_type.items()
         }
-
         # only keep tasks that are in the output_tasks:
         self.task_types = {
             task: t for task, t in self.task_types.items() if task in self.output_tasks
@@ -292,9 +305,10 @@ class MAEModularTrainer(ModularTrainer):
         # Compute validation loss
         total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
         for task, task_module in self.task_modules.items():
-            pred = outputs[reconstruction_type][task]
-            target = batch[task]
-            loss_val = task_module.loss(pred, target)
+            # pred = outputs[reconstruction_type][task]
+            # target = batch[task]
+            loss_val = task_module.comp_loss(outputs, batch)
+            # loss_val = task_module.loss(pred, target)
             total_loss += loss_val * self.task_loss_weights[task]
             self.log(
                 f"loss/val/{task}",
@@ -425,8 +439,16 @@ class MAEModularTrainer(ModularTrainer):
         all_tasks = list(self.input_tasks) + [
             task for task in self.output_tasks if task not in self.input_tasks
         ]
+        
+        # Regression / Classification tasks are not visualized
+        all_visualizable_output_tasks = [task for task, module in self.task_modules.items() if module.has_visualization]
+        all_tasks = list(self.input_tasks) + [
+            task for task in all_visualizable_output_tasks if task not in self.input_tasks]
+        
         n_tasks = len(all_tasks)
         fig, axs = plt.subplots(n_tasks, 3, figsize=(5 * 3, 5 * n_tasks), squeeze=False)
+
+        random_idx = self.random_idx % inputs[all_tasks[0]].shape[0]
 
         for task_idx, task in enumerate(all_tasks):
             if task in batch and not task in self.task_modules:
@@ -434,7 +456,7 @@ class MAEModularTrainer(ModularTrainer):
                 input_ax = axs[task_idx, 1]
                 gt_slice = batch[task].shape[-1] // 2
                 batch_ax.imshow(
-                    batch[task][self.random_idx, 0, ..., gt_slice].detach().cpu(),
+                    batch[task][random_idx, 0, ..., gt_slice].detach().cpu(),
                     cmap="viridis",
                     vmin=-1,
                     vmax=1,
@@ -443,7 +465,7 @@ class MAEModularTrainer(ModularTrainer):
 
                 in_slice = inputs[task].shape[-1] // 2
                 input_ax.imshow(
-                    inputs[task][self.random_idx, 0, ..., in_slice].detach().cpu(),
+                    inputs[task][random_idx, 0, ..., in_slice].detach().cpu(),
                     cmap="viridis",
                     vmin=-1,
                     vmax=1,

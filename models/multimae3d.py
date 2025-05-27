@@ -14,6 +14,7 @@ from collections import OrderedDict
 from functools import partial
 from omegaconf import OmegaConf
 from omegaconf.dictconfig import DictConfig
+from omegaconf.listconfig import ListConfig
 import math
 from models.multimae3d_utils import (
     calc_patchified_dim,
@@ -30,6 +31,7 @@ from models.multimae3d_utils import (
     generate_dirichlet_masked,
     sample_random_key,
 )
+from util.setup_functions import resolve_listconfig_of_dicts
 from models.multimae3d_adapters import (
     PatchedInputAdapter,
     SpatialOutputAdapter,
@@ -456,7 +458,7 @@ class MultiMAE3D(torch.nn.Module):
                     :, :num_masked_patches
                 ]  # remove the patches ignored by the decoder
 
-            if return_as_image:  # only for testing, needs full size
+            if return_as_image and output_adapter.visualizable:  # only for testing, needs full size
                 if perm_index is not None:
                     # print(f"has perm_idx")
                     output_patches = unshuffle_patches(output_patches, perm_index)
@@ -553,13 +555,16 @@ def create_multimae(
     encoder_pos_embed_type = cfg.model.model_params.get("encoder_pos_embed_type", pos_embed_type)
     
     # prepare input adpaters
+    print(f"\nInstantiate input adapters")
     input_adapters = instantiate_input_adapters(cfg, **cfg.model.model_params)
+    print(f"\nInstantiate output adapters")
     output_adapters = instantiate_output_adapters(cfg, **cfg.model.model_params)
     # input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
 
     # if isinstance(mask_ratio, float):
     #     mask_ratio = {task: mask_ratio for task in input_tasks}
 
+    print(f"\n{' Instantiate MultiMAE3D '}")
     return MultiMAE3D(
         input_adapters=input_adapters,
         output_adapters=output_adapters,
@@ -604,7 +609,6 @@ def instantiate_input_adapters(
         )
         input_adapters.append((task, adapter))
     return OrderedDict(input_adapters)
-
 
 def instantiate_output_adapters(
     cfg: OmegaConf,
@@ -655,6 +659,7 @@ def instantiate_output_adapters(
         'setr_interpolation_mode': setr_interpolation_mode,
         'multimodal': multimodal, 
         'unetr_version': unetr_version, 
+        'num_classes': num_classes,
     }
 
     # for backwards compatibility
@@ -668,22 +673,50 @@ def instantiate_output_adapters(
         'linear': LinearOutputAdapter,
     }
     
-    print(output_tasks)
     output_tasks = output_tasks if output_tasks is not None else cfg.datasets.sequences_to_use
     output_adapters = []
     
-    for task in output_tasks:
-        print(task)
+    task_opts = {}
+    if isinstance(output_tasks[0], str): 
+        output_tasks = [(task, ADAPTERS[seg_output_adapter_type if task == 'seg' else output_adapter_type]) for task in output_tasks]
+    else: 
+        output_tasks = resolve_listconfig_of_dicts(output_tasks)
+        for task, value in output_tasks.items(): 
+            if isinstance(value, ListConfig):
+                value = resolve_listconfig_of_dicts(value)
+                task_adapter = value['type']
+                task_opts[task] = {k: v for k, v in value.items() if k != 'type'}
+            else: 
+                task_adapter = value
+                task_opts = {}
+            output_tasks[task] = task_adapter
+        output_tasks = [(task, getattr(multimae3d_adapters, task_adapter)) for task, task_adapter in output_tasks.items()]
+    
+    for task, adapter in output_tasks:
+        print(f"- Initialize {task} output adapter:")
+        print(f"\t- type: {adapter}")
+        print(f"\t- opts: {task_opts.get(task, {})}")
         task_out_channels = num_seg_classes if task == 'seg' else out_channels
         task_in_channels = num_seg_classes if 'multilabel' in training_type and task == 'seg' else 1
-        adapter_type = seg_output_adapter_type if task == 'seg' else output_adapter_type
-        if adapter_type in ADAPTERS: 
-            adapter = ADAPTERS[adapter_type]
-        else: 
-            adapter = getattr(multimae3d_adapters, adapter_type)
-        adapter = adapter(**adapter_opts, out_channels=task_out_channels, in_channels=task_in_channels)
+        # adapter_type = seg_output_adapter_type if task == 'seg' else output_adapter_type
+        # if adapter_type in ADAPTERS: 
+        #     adapter = ADAPTERS[adapter_type]
+        # else: 
+        #     adapter = getattr(multimae3d_adapters, adapter_type)
+        opts = task_opts.get(task, {})
+        for key, value in adapter_opts.items():
+            if key not in opts:
+                opts[key] = value
+        if 'in_channels' not in opts:
+            opts['in_channels'] = task_in_channels
+        if 'out_channels' not in opts:
+            opts['out_channels'] = task_out_channels
+            
+        print(f"\t- expanded opts: {opts=}")
+        
+        adapter = adapter(**opts)
         output_adapters.append((task,adapter))
-    
+ 
     if classifier == 'linear': 
         print(f"classifier")
         assert num_classes is not None, "classification adapter requires number of classes specified"
@@ -691,6 +724,6 @@ def instantiate_output_adapters(
             num_classes=num_classes, 
         )
         output_adapters.append(('label', adapter))
-    print(f"Output Adapters: {[adapter[0] for adapter in output_adapters]}")
+    print(f"\nOutput Adapters: {[adapter[0] for adapter in output_adapters]}")
 
     return OrderedDict(output_adapters)

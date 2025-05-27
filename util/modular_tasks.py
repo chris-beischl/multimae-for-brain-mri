@@ -6,6 +6,7 @@ import torch
 from torchmetrics.image import StructuralSimilarityIndexMeasure, PeakSignalNoiseRatio
 from torchmetrics import MeanSquaredError
 from torchmetrics.segmentation import DiceScore, MeanIoU
+from torchmetrics.classification import Accuracy, F1Score, AUROC, MatthewsCorrCoef
 
 from einops import rearrange
 
@@ -24,6 +25,8 @@ from models import (
 )
 from data.transforms import MultiLabelsToBraTSClasses
 
+from util.setup_functions import get_adapter_opts
+
 class TaskModule(pl.LightningModule): 
     def __init__(self, cfg, task, loss_cfg, model):
         super().__init__()
@@ -31,6 +34,7 @@ class TaskModule(pl.LightningModule):
         self.task = task
         self.loss_cfg = loss_cfg[task]
         self.model = model
+        self.has_visualization = True
         
         self._get_loss()
         self._get_metrics()
@@ -83,6 +87,11 @@ class MultiMAEAutoencoderModule(TaskModule):
         perm_indices = outputs["perm_indices"]
         reconstructed_patches = outputs["reconstructed_patches"]
         reconstructed = reconstructed_patches[task]
+
+        # check if patches are already reconstructed to the original image size
+        if reconstructed.shape[-3: ] == self.model.img_size:
+            target = batch[task]
+            return self.loss(reconstructed, target)
 
         if self.task in selected_patches.keys():
             # if task is in input_task, we can compute the loss w.r.t. selected_patches
@@ -215,6 +224,12 @@ class MultiMAESegmentationModule(TaskModule):
 
         # if task in selected_patches, its an autoencoder application of segmentaiton
         # else it is a prediction task
+        
+        # check if patches are already reconstructed to the original image size
+        if reconstructed.shape[-3: ] == self.model.img_size:
+            target = batch[task]
+            return self.loss(reconstructed, target)
+        
         if self.task in selected_patches.keys() and self.only_masked_loss:
             # if task is in input_task, we can compute the loss w.r.t. selected_patches
             # if self.only_masked_loss:
@@ -254,12 +269,12 @@ class MultiMAESegmentationModule(TaskModule):
         return self.loss(reconstructed, target)
 
     def comp_metrics(self, outputs, batch, reconstruction_type: str = "reconstructed_patches") -> dict:
-        pred = outputs[reconstruction_type][self.task].long()
+        # pred = outputs[reconstruction_type][self.task]
+        pred = outputs[reconstruction_type][self.task]
+        # pred = outputs[reconstruction_type][self.task].long()
         target = batch[self.task].long()
         metric_results = {}
         pred = pred.sigmoid() > 0.5 if self.multilabel else pred.argmax(dim=1, keepdim=True)
-        # print(f"{target.shape=}")
-        # print(f"{pred.shape=}")
 
         for name, metric in self.metrics.items():
             if target.device != metric.device:
@@ -323,3 +338,50 @@ class MultiMAESegmentationModule(TaskModule):
 class MultiMAEMultilabelSegmentationModule(MultiMAESegmentationModule):
     def __init__(self, cfg, task, loss_cfg, model, **kwargs):
         super().__init__(cfg, task, loss_cfg, model, multilabel=True)    
+
+
+class MultiMAEClassificationModule(TaskModule): 
+    def __init__(self, cfg, task, loss_cfg, model, **kwargs):
+        adapter_opts = get_adapter_opts(cfg, task, 'output')
+        if 'num_classes' in adapter_opts: 
+            self.num_classes = adapter_opts['num_classes']
+        else:
+            self.num_classes = cfg.model.model_params.num_classes
+        self.classification_task = 'binary' if self.num_classes <= 2 else 'multiclass'
+        super().__init__(cfg, task, loss_cfg, model)
+        self.has_visualization = False
+        
+    def _get_loss(self):
+        self.loss = [getattr(loss, name)(**opt) for name, opt in self.loss_cfg.items()][
+            0
+        ]
+
+    def _get_metrics(self):
+        # self.classification_task = 'binary' if self.num_classes <= 2 else 'multiclass'
+        average = 'none' if self.classification_task == 'binary' else 'macro'
+        self.metrics = torch.nn.ModuleDict({
+                "acc": Accuracy(task=self.classification_task, num_classes=self.num_classes,average=average),
+                "f1": F1Score(task=self.classification_task, num_classes=self.num_classes,average=average),
+                "auroc": AUROC(task=self.classification_task, num_classes=self.num_classes,average=average),
+                "mcc": MatthewsCorrCoef(task=self.classification_task, num_classes=self.num_classes,),
+            })
+
+    def comp_loss(self, outputs: dict, batch: dict) -> torch.tensor:
+        target = batch[self.task]
+        # remove class dim if class dimension is 1 (i.e. binary classification)
+        pred = outputs['reconstructed_patches'][self.task].squeeze(dim=1)  
+        return self.loss(pred, target)
+
+    def comp_metrics(self, outputs: dict, batch: dict, reconstruction_type: str = "reconstructed_patches") -> dict:
+        metric_results = {}
+        # remove class dim if class dimension is 1 (i.e. binary classification)
+        pred = outputs[reconstruction_type][self.task].squeeze(dim=1)
+        target = batch[self.task].long()
+        for name, metric in self.metrics.items():
+            if target.device != metric.device:
+                metric = metric.to(target.device)
+            if name == 'auroc':
+                metric_results[name] = metric(pred, target.long())
+            else:
+                metric_results[name] = metric(pred, target)
+        return metric_results

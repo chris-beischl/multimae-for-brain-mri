@@ -5,6 +5,9 @@ from numpy.random import seed as npseed
 from random import seed as rseed
 from torch import manual_seed, load
 from monai.utils.misc import set_determinism
+from omegaconf.listconfig import ListConfig
+from omegaconf.dictconfig import DictConfig
+from typing import Literal
 
 # from transformers import AutoModel, BertTokenizer
 from pytorch_lightning.loggers import WandbLogger
@@ -157,3 +160,27 @@ def wandblogger(cfg, log_path):
         config=dict(cfg),
         id=cfg.general.run_id,
     )
+
+def resolve_listconfig_of_dicts(list_cfg: ListConfig):
+    if any([isinstance(key_value, DictConfig) for key_value in list_cfg]) is False:
+        print(f"resolve listconfig that is not a list of dict, return as is {list_cfg=}")
+        return list_cfg
+    return {
+        key: value
+        for key_value in list_cfg
+        for key, value in key_value.items()
+    }
+
+def get_adapter_opts(cfg, task: str, adapter_type: Literal['input', 'output'] = 'output'):
+    model_params_cfg = cfg.model.model_params
+    adapter_cfg = model_params_cfg.get('output_tasks') if adapter_type == 'output' else model_params_cfg.get('input_tasks')
+    adapter_cfg = resolve_listconfig_of_dicts(adapter_cfg)
+    adapter_opts = adapter_cfg[task]
+    if isinstance(adapter_opts, ListConfig):
+        adapter_opts = resolve_listconfig_of_dicts(adapter_opts)
+    if isinstance(adapter_opts, DictConfig):
+        raise NotImplementedError
+    if isinstance(adapter_opts, str):
+        adapter_opts = {}
+    adapter_opts = {k: v for k, v in adapter_opts.items() if k != 'type'} 
+    return adapter_opts

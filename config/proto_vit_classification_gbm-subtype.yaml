@@ -1,0 +1,28 @@
+defaults:
+  - proto_pretrain_cfg_workstation.yaml
+  - model: ViT-B
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+name: proto_vit_classification_gbm_subtype
+
+datasets: 
+  combined_image: True
+  label_name: glioma_subtype
+
+model: 
+  model_params: 
+    output_tasks:
+      - label: 
+          - type: LinearOutputAdapter
+          - num_classes: 3
+
+training: 
+  tasks: 
+    type: 
+      - label: MultiMAEClassificationModule
+  loss:
+      loss_instances:
+        - CrossEntropyLoss: {}
+      loss_weights: [1.0]

@@ -1,0 +1,24 @@
+model_params:
+  img_size: [160,176,144]
+  patch_size: 16
+  # Vit-B
+  embed_dim: 768
+  num_heads: 12
+  in_channels: 4
+  depth: 12
+  mask_ratio: 0.0 # equal for all modalities
+  use_dirichlet: false
+  decoder_reconstruct_rate: 1.0
+  encoder_pos_embed_type: 'sincos'
+  decoder_depth: 0
+  decoder_num_heads: 4
+  decoder_embed_dim: 256
+  use_x_attn_block: false
+  # input_tasks: ['t1', 't1c', 't2', 'fla']
+  input_tasks: ['images']
+  # num_classes: 2 
+  output_tasks:
+    - label:
+      - type: LinearOutputAdapter
+      - num_classes: 2
+    # - classification: LinearOutputAdapter
