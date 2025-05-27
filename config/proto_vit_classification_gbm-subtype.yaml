@@ -1,5 +1,5 @@
 defaults:
-  - proto_pretrain_cfg_workstation.yaml
+  - proto_pretrain_cfg_cluster.yaml
   - model: ViT-B
   - training: modular_pretraining
   - base_config
