@@ -35,6 +35,7 @@ class TaskModule(pl.LightningModule):
         self.loss_cfg = loss_cfg[task]
         self.model = model
         self.has_visualization = True
+        self.log_metrics_at_epoch_end = False
         
         self._get_loss()
         self._get_metrics()
@@ -350,6 +351,9 @@ class MultiMAEClassificationModule(TaskModule):
         self.classification_task = 'binary' if self.num_classes <= 2 else 'multiclass'
         super().__init__(cfg, task, loss_cfg, model)
         self.has_visualization = False
+        self.log_metrics_at_epoch_end = True
+        self.metric_preds = []
+        self.metric_targets = []
         
     def _get_loss(self):
         self.loss = [getattr(loss, name)(**opt) for name, opt in self.loss_cfg.items()][
@@ -372,16 +376,50 @@ class MultiMAEClassificationModule(TaskModule):
         pred = outputs['reconstructed_patches'][self.task].squeeze(dim=1)  
         return self.loss(pred, target)
 
-    def comp_metrics(self, outputs: dict, batch: dict, reconstruction_type: str = "reconstructed_patches") -> dict:
+    def _comp_metrics(self, pred: torch.Tensor, target: torch.Tensor) -> dict:
         metric_results = {}
-        # remove class dim if class dimension is 1 (i.e. binary classification)
-        pred = outputs[reconstruction_type][self.task].squeeze(dim=1)
-        target = batch[self.task].long()
         for name, metric in self.metrics.items():
+            # print(name, pred.shape, target.shape)
             if target.device != metric.device:
                 metric = metric.to(target.device)
             if name == 'auroc':
-                metric_results[name] = metric(pred, target.long())
+                # metric_results[name] = metric(pred, target.int())
+                metric_results[name] = metric(pred, target)
             else:
                 metric_results[name] = metric(pred, target)
         return metric_results
+
+    def comp_metrics(self, outputs: dict, batch: dict, reconstruction_type: str = "reconstructed_patches") -> dict:
+        # metric_results = {}
+        # remove class dim if class dimension is 1 (i.e. binary classification)
+        pred = outputs[reconstruction_type][self.task].squeeze(dim=1)
+        if self.classification_task == 'binary':
+            pred = pred.sigmoid()
+        else:
+            pred = pred.softmax(dim=1)
+        target = batch[self.task].long()
+        self.metric_preds.append(pred.detach())
+        self.metric_targets.append(target.detach())
+        # return self._comp_metrics(pred, target)
+        # for name, metric in self.metrics.items():
+        #     if target.device != metric.device:
+        #         metric = metric.to(target.device)
+        #     if name == 'auroc':
+        #         metric_results[name] = metric(pred, target)
+        #     else:
+        #         metric_results[name] = metric(pred, target)
+        # return metric_results
+        return {}
+    
+    def epoch_end_comp_metrics(self) -> dict: 
+        pred = torch.cat(self.metric_preds, dim=0)
+        n_samples = pred.shape[0]
+        target = torch.cat(self.metric_targets, dim=0)
+        # auroc cannot handle concatinated metatensors for some reason, thus we need to convert them to tensors
+        pred = pred.as_tensor() if hasattr(pred, "as_tensor") else pred
+        target = target.as_tensor() if hasattr(target, "as_tensor") else target
+        metric_results = self._comp_metrics(pred, target)
+        self.metric_preds = []
+        self.metric_targets = []
+        return metric_results, n_samples
+    

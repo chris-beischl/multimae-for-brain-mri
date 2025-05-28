@@ -157,18 +157,19 @@ def convert_paths_file(
         paths_buffer = json.load(f)
 
     new_paths = []
-    for path in paths_buffer:
+    for data_path in paths_buffer:
         for conv in CONVERSIONS:
-            if path.startswith(conv[fr]):
-                path = path.replace(conv[fr], conv[to])
+            if data_path.startswith(conv[fr]):
+                data_path = data_path.replace(conv[fr], conv[to])
                 break
-        new_paths.append(path)
+        new_paths.append(data_path)
 
     target_path = target_path if target_path is not None else path
-
+    
+    print(target_path)
     with open(target_path, "w") as f:
         json.dump(
-            new_paths,
+            new_paths, f, 
         )
 
 

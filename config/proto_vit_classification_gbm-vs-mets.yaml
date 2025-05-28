@@ -1,7 +1,7 @@
 defaults:
   - proto_pretrain_cfg_workstation.yaml
   - model: ViT-B
-  - training: modular_pretraining
+  - training: modular_downstream_classification
   - base_config
   - _self_
 
@@ -9,12 +9,19 @@ name: proto_vit_classification_gbm-vs-mets
 
 datasets: 
   combined_image: True
+  train_paths_json: ./datasets/paths_no_postop_train.json
+  val_paths_json: ./datasets/paths_no_aurora_val.json
+  test_paths_json: ./datasets/paths_no_aurora_test.json
 
 training: 
+  monitoring:
+    # frequency: 1 # monitor every 5 epochs -> also validation frequency
+    frequency: 1 # monitor every 5 epochs -> also validation frequency
   tasks: 
     type: 
       - label: MultiMAEClassificationModule
   loss:
       loss_instances:
-        - BCEWithLogitsLoss: {}
+        - BCEWithLogitsLoss: 
+            pos_weight: 4.0
       loss_weights: [1.0]

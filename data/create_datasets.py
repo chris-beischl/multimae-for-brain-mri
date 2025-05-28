@@ -518,6 +518,28 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
     train_data, val_data = train_val_split
     test_data, _ = test_data
 
+    # Only for debugging / statistics
+    train_label = np.array([x['label'] for x in train_data])
+    val_label = np.array([x['label'] for x in val_data])
+    test_label = np.array([x['label'] for x in test_data])
+    # count the number of unique labels in the training set
+    unique_labels, counts = np.unique(train_label, return_counts=True)
+    print(f"\nLabels in training set:")
+    print("Label \tCount")
+    for i, label in enumerate(unique_labels):
+        print(f" {label}  \t{counts[i]}")
+    unique_labels, counts = np.unique(val_label, return_counts=True)
+    print(f"\nLabels in validation set:")
+    print("Label \tCount")
+    for i, label in enumerate(unique_labels):
+        print(f" {label}  \t{counts[i]}")
+    unique_labels, counts = np.unique(test_label, return_counts=True)
+    print(f"\nLabels in test set:")
+    print("Label \tCount")
+    for i, label in enumerate(unique_labels):
+        print(f" {label}  \t{counts[i]}")
+    # print(f"Unique labels in training set: {unique_labels}, counts: {counts}")
+
     # define datasets
     if cfg.datasets.cache_dir:
         cache = cfg.datasets.cache_dir.expanduser().resolve()
@@ -574,7 +596,6 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
         # lookup_dataset = Dataset(data=lookup_data, transform=test_transforms)
 
     # define dataloaders
-
     train_loader = DataLoader(
         train_dataset,
         batch_size=cfg.loader.batch_size.train,

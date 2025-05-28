@@ -293,14 +293,15 @@ class MAEModularTrainer(ModularTrainer):
                 task_metrics = task_module.comp_metrics(
                     outputs, batch, reconstruction_type
                 )
-                for name, metric_value in task_metrics.items():
-                    self.log(
-                        f"val/{name}/{task}",
-                        metric_value,
-                        on_epoch=True,
-                        sync_dist=True,
-                        batch_size=batch_size,
-                    )
+                if not task_module.log_metrics_at_epoch_end:
+                    for name, metric_value in task_metrics.items():
+                        self.log(
+                            f"val/{name}/{task}",
+                            metric_value,
+                            on_epoch=True,
+                            sync_dist=True,
+                            batch_size=batch_size,
+                        )
 
         # Compute validation loss
         total_loss = torch.tensor(0, dtype=torch.float32).to(self.device)
@@ -333,9 +334,9 @@ class MAEModularTrainer(ModularTrainer):
             return batch, selected_with_masked, outputs[reconstruction_type]
 
     def validation_epoch_end(self, outputs) -> None:
-        # reconstruction_type = (
-        #     "reconstructed_image" if self.sliding_window else "reconstructed_patches"
-        # )
+        reconstruction_type = (
+            "reconstructed_image" if self.sliding_window else "reconstructed_patches"
+        )
         # log here on one gpu only
         # log visualization if n-th epoch
         if self.trainer.is_global_zero:
@@ -350,6 +351,19 @@ class MAEModularTrainer(ModularTrainer):
 
                 if self.logger:
                     self.logger.log_image(key="reconstructions", images=[fig])
+                
+                for task, task_module in self.task_modules.items():
+                    if task_module.log_metrics_at_epoch_end:
+                        task_metrics, n_samples = task_module.epoch_end_comp_metrics()
+                        for name, metric_value in task_metrics.items():
+                            self.log(
+                                f"val/{name}/{task}",
+                                metric_value,
+                                on_epoch=True,
+                                sync_dist=True,
+                                batch_size=n_samples,
+                            )                
+                 
 
     def on_test_epoch_start(self) -> None:
         self.random_batch_idx = randint(0, len(self.trainer.test_dataloaders[0]) - 1)
@@ -377,13 +391,16 @@ class MAEModularTrainer(ModularTrainer):
                     # if isinstance(metric_value, torch.Tensor)
                     # else metric_value
                 )
-                self.log(
-                    f"test/{self.checkpoint_name}/{self.test_exclude}/{name}/{task}",
-                    metric_value,
-                    on_epoch=True,
-                    sync_dist=True,
-                    batch_size=batch_size,
-                )
+                # some modules require logging metrics at epoch end 
+                # to compute the metrics correctly (e.g. AUROC)
+                if not task_module.log_metrics_at_epoch_end: 
+                    self.log(
+                        f"test/{self.checkpoint_name}/{self.test_exclude}/{name}/{task}",
+                        metric_value,
+                        on_epoch=True,
+                        sync_dist=True,
+                        batch_size=batch_size,
+                    )
 
             # Compute test loss
             pred = outputs[reconstruction_type][task]
@@ -432,6 +449,19 @@ class MAEModularTrainer(ModularTrainer):
             self.visualize(
                 batch, outputs["selected_patches"], outputs[reconstruction_type]
             )
+
+    def test_epoch_end(self, outputs):
+        for task, task_module in self.task_modules.items():
+            if task_module.log_metrics_at_epoch_end:
+                task_metrics, n_samples = task_module.epoch_end_comp_metrics()
+                for name, metric_value in task_metrics.items():
+                    self.log(
+                        f"val/{name}/{task}",
+                        metric_value,
+                        on_epoch=True,
+                        sync_dist=True,
+                        batch_size=n_samples
+                    )      
 
     def visualize(self, batch, inputs, outputs):
         # combine tasks in input and output tasks:

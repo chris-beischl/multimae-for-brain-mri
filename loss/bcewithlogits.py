@@ -7,6 +7,7 @@ class BCEWithLogitsLoss(BCEWithLogitsLoss):
     def __init__(self, weight=None, size_average=None, reduce=None, reduction='mean', pos_weight=None):
         
         if pos_weight and not isinstance(pos_weight, Tensor):
+            print(f"{pos_weight} is not a Tensor, is {type(pos_weight)}")
             if isinstance(pos_weight, int):
                 pos_weight = [pos_weight]
             pos_weight = tensor(pos_weight) 
