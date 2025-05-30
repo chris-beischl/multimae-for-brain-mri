@@ -365,6 +365,7 @@ class CenterSpatialCropd(CenterSpatialCropd):
                 # print(data[f"{key}_crop_end"])
             else:
                 data[f"{key}_crop_start"] = Tensor([s.start for s in slices])
+                data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
                 # data[f"{key}_crop_end"] = Tensor([s.stop for s in slices])
                 # print(f"CenterSpatialCropd: {key}_crop_start NOT in data")
                 # print(data[f"{key}_crop_start"])
