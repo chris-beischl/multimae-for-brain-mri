@@ -1,0 +1,14 @@
+defaults:
+  - proto_pretrain_cfg_workstation.yaml
+  - model: proto_multimae
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+model: 
+  model_params: 
+    encoder_pos_embed_type: 'global_sincos'
+    decoder_pos_embed_type: 'perceptron'
+
+name: proto_global_sincos
+
