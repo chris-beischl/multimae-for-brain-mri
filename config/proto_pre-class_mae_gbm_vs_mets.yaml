@@ -1,0 +1,55 @@
+defaults:
+  - proto_pretrain_cfg_workstation.yaml
+  - model: mae_0_75
+  - training: modular_downstream_classification
+  - base_config
+  - _self_
+
+name: proto_pre-class_mae_gbm_vs_mets
+
+# general: 
+#   log_wandb: False
+
+datasets: 
+  combined_image: True
+  # train_paths_json: ./datasets/bratsmets_mini_paths.json
+  train_paths_json: ./datasets/paths_no_postop_train.json
+  val_paths_json: ./datasets/paths_no_aurora_val.json
+  test_paths_json: ./datasets/paths_no_aurora_test.json
+
+model:
+  model_params: 
+    input_tasks: ['images']
+    output_tasks: 
+      - images: 
+          - type: SpatialOutputAdapter
+          - out_channels: 4
+      - label: 
+          - type: LinearOutputAdapter
+          - num_classes: 2
+
+
+loader:
+  num_workers: 16
+  batch_size:
+    train: 16 # per gpu, 19 seems to be the max for 48G
+    test: 16
+  shuffle:
+    train: True
+    test: False
+
+
+training: 
+  monitoring:
+    # frequency: 1 # monitor every 5 epochs -> also validation frequency
+    frequency: 1 # monitor every 5 epochs -> also validation frequency
+  tasks: 
+    type: 
+      - images: MultiMAEAutoencoderModule
+      - label: MultiMAEClassificationModule
+  loss:
+      loss_instances:
+        - MSELoss: {}
+        - BCEWithLogitsLoss: 
+            pos_weight: 4.0
+      loss_weights: [0.5, 0.5]

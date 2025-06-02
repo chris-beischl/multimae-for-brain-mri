@@ -21,8 +21,8 @@ tasks:
   type: 
     - label: MultiMAEClassificationModule
 loss:
-    loss_instances:
-      - CrossEntropyLoss: {}
-    loss_weights: [1.0]
+  loss_instances:
+    - CrossEntropyLoss: {}
+  loss_weights: [1.0]
 
 

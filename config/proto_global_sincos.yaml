@@ -1,14 +1,27 @@
 defaults:
-  - proto_pretrain_cfg_cluster.yaml
+  - proto_pretrain_cfg_workstation.yaml
   - model: proto_multimae
   - training: modular_pretraining
   - base_config
   - _self_
 
+datasets: 
+  train_paths_json: ./datasets/bratsmets_mini_paths.json
+  val_paths_json: ./datasets/bratsmets_mini_paths.json
+  test_paths_json: ./datasets/bratsmets_mini_paths.json
+
 model: 
   model_params: 
     encoder_pos_embed_type: 'global_sincos'
     decoder_pos_embed_type: 'perceptron'
+
+training: 
+  monitoring:
+    # frequency: 1 # monitor every 5 epochs -> also validation frequency
+    frequency: 1 # monitor every 5 epochs -> also validation frequency
+  log_images_every_nth_val: 1 # avoid clutter by logging images every 10th epoch (frequency * this)
+  # log_metrics_every_nth_val: 1
+  log_metrics_every_nth_val: 1
 
 name: proto_global_sincos
 

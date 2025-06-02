@@ -16,6 +16,8 @@ from torch.utils.data import DataLoader
 # from torch import tensor, zeros, load as torch_load, from_numpy as torch_from_numpy
 import os
 import math
+import random
+from typing import Union, Literal
 
 # from pytorch_lightning.trainer.supporters import CombinedLoader
 
@@ -394,8 +396,9 @@ def get_datasets(
         [
             *loading_transforms,
             *shape_transform_list,
-            *norm_transform_list,
+            # *norm_transform_list,
             *train_transform_list,
+            *norm_transform_list,
             *cleanup_transforms,
         ]
     )
@@ -405,8 +408,9 @@ def get_datasets(
         [
             *loading_transforms,
             *shape_transform_list,
-            *norm_transform_list,
+            # *norm_transform_list,
             *test_transform_list,
+            *norm_transform_list,
             *cleanup_transforms,
         ]
     )
@@ -517,6 +521,12 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
 
     train_data, val_data = train_val_split
     test_data, _ = test_data
+
+    balanced_oversample = cfg.datasets.get('balanced_oversample', None)
+    if balanced_oversample is not None: 
+        print(f"Do balanced resampling with mode {balanced_oversample}")
+        train_label = [x['label'] for x in train_data] 
+        train_data = balanced_sample(train_data, train_label, mode=balanced_oversample)
 
     # Only for debugging / statistics
     train_label = np.array([x['label'] for x in train_data])
@@ -636,3 +646,40 @@ def get_dataloaders(cfg, train_val_split, test_data, train_transforms, test_tran
     )
 
     return train_loader, val_loader, test_loader
+
+def oversample(input: list, k: int): 
+    n_input = len(input)
+    n_full_oversample = k // n_input
+    n_additional_sample = k % n_input
+    return input * n_full_oversample + random.sample(input, n_additional_sample)
+
+def balanced_sample(input: list, labels: list, mode: Union[Literal['min', 'max', 'eq'], int] = 'min'): 
+    sample_size = len(input)
+    label_classes = list(set(labels))
+    n_classes = len(label_classes)
+
+    class_samples = {label: [] for label in label_classes}
+    for sample, label in zip(input, labels): 
+        class_samples[label].append(sample)
+    
+    class_sizes = {label: len(samples) for label, samples in class_samples.items()}
+    
+    if mode == 'eq': 
+        mode = sample_size
+    
+    if mode == 'min': 
+        samples_per_class = [min(list(class_sizes.values())) for _ in range(n_classes)]
+    elif mode == 'max': 
+        samples_per_class = [max(list(class_sizes.values())) for _ in range(n_classes)]
+    elif isinstance(mode, int): 
+        samples_per_class = [mode // n_classes for _ in range(n_classes)]
+        for idx in range(mode % n_classes): 
+            samples_per_class[idx] += 1 
+    else: 
+        raise NotImplementedError
+
+    output = [] 
+    for idx, (label, samples) in enumerate(class_samples.items()): 
+        output += oversample(samples, k=samples_per_class[idx])
+        # print(f"sample {samples_per_class[idx]} instances of class {label}")
+    return output

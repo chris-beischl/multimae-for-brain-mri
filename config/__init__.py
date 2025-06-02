@@ -78,6 +78,7 @@ class DataConfig:
     combined_seg_key: str = "synthseg_coarse"
     combined_seg_shift: int = 60
     combined_image: bool = False
+    balanced_oversample: Optional[Union['str', int]] = None
     
 # @dataclass
 # class SplitConfig:

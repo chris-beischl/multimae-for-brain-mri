@@ -1,0 +1,77 @@
+defaults:
+  - train_transforms: VariViT
+  - norm_transforms: scale_intensity_-1_1.yaml
+  - shape_transforms: center
+  # - training: modular_downstream_classification
+  - base_config
+  - _self_
+
+general: 
+  train: True  
+  test: False  # True
+  gpus: 1 # 1 for GPU, 0 for CPU
+  seed: 0
+  log_pth: ./logs #directory to create a subdirectory for the experiment results
+  # log_pth: /vol/miltank/projects/bratsmets/multimae_project/logs
+  log_wandb: True
+  run_id: null
+  training_type: modular
+
+datasets:
+  train_paths_json: ./datasets/paths_no_postop_train.json
+  val_paths_json: ./datasets/paths_no_aurora_val.json
+  test_paths_json: ./datasets/paths_no_aurora_test.json
+  sequences_to_use: [t1, t1c, t2, fla]
+  label_csv: ./datasets/labels_all.csv
+  balanced_oversample: max
+  # for ViT models add: 
+  # combined_image: True
+
+loader:
+  num_workers: 16
+  batch_size:
+    train: 16 # per gpu, 19 seems to be the max for 48G
+    test: 16
+  shuffle:
+    train: True
+    test: False
+
+transforms:
+  train:
+    ${train_transforms}
+
+  shape: 
+    ${shape_transforms}
+  
+  norm: 
+    ${norm_transforms}
+
+training: 
+  num_epochs: 100
+  gradient_clip_val: 0.5 
+  grad_acc_steps: 1
+  ckpt_frequency: 75
+  monitoring:
+    # frequency: 1 # monitor every 5 epochs -> also validation frequency
+    frequency: 5 # monitor every 5 epochs -> also validation frequency
+  log_images_every_nth_val: 1 # avoid clutter by logging images every 10th epoch (frequency * this)
+  # log_metrics_every_nth_val: 1
+  log_metrics_every_nth_val: 1
+  optimizer:
+    AdamW:
+      lr: 1e-4
+      weight_decay: 0.05  
+  scheduler:
+    ReduceLROnPlateau: 
+      mode: min
+      factor: 0.1
+      patience: 10
+  tasks: 
+    type: 
+      - label: MultiMAEClassificationModule
+  loss:
+    loss_instances:
+      - BCEWithLogitsLoss: {}
+    loss_weights: [1.0]
+
+testing: {}
