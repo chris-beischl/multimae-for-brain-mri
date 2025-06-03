@@ -1,0 +1,2 @@
+training:
+  freeze_weights: ['input_adapters', 'input_pos_embed', 'encoder']

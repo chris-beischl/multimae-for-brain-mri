@@ -177,7 +177,11 @@ class MultiMAEAutoencoderModule(TaskModule):
 class MultiMAESegmentationModule(TaskModule):
     def __init__(self, cfg, task, loss_cfg, model, multilabel: bool = False, **kwargs):
         self.multilabel = multilabel
-        self.num_seg_classes = cfg.model.model_params.num_seg_classes
+        adapter_opts = get_adapter_opts(cfg, task, 'output')
+        if 'out_channels' in adapter_opts: 
+            self.num_seg_classes = adapter_opts['out_channels']
+        else:
+            self.num_seg_classes = cfg.model.model_params.num_seg_classes 
         self.label_remapper = MultiLabelsToBraTSClasses() if multilabel else None
         
         super().__init__(cfg, task, loss_cfg, model)
