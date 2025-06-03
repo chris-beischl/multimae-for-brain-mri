@@ -9,3 +9,7 @@ name: MultiViT_gbm-vs-mets
 
 datasets: 
   combined_image: False
+
+model:
+  model_params: 
+    drop_path_rate: 0.1
