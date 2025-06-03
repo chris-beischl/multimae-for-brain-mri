@@ -364,7 +364,11 @@ class MAEModularTrainer(ModularTrainer):
 
                 if self.logger:
                     self.logger.log_image(key="reconstructions", images=[fig])
-                
+        
+            if (self.trainer.current_epoch + 1) % (
+                self.trainer.check_val_every_n_epoch
+                * self.cfg.training.log_metrics_every_nth_val
+            ) == 0:  
                 for task, task_module in self.task_modules.items():
                     if task_module.log_metrics_at_epoch_end:
                         task_metrics, n_samples = task_module.epoch_end_comp_metrics()
