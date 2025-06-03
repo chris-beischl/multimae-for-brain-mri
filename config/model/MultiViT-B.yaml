@@ -5,9 +5,3 @@ defaults:
 model_params:
   in_channels: 1
   input_tasks: ['t1', 't1c', 't2', 'fla']
-  # num_classes: 2 
-  output_tasks:
-    - label:
-        - type: LinearOutputAdapter
-        - num_classes: 2
-    # - classification: LinearOutputAdapter

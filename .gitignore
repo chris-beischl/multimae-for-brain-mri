@@ -36,6 +36,7 @@ config/*.yaml
 !config/proto*.yaml
 !config/framework*.yaml
 !config/cluster.yaml
+!config/down_*.yaml
 .hydra/
 *.log
 *.pt

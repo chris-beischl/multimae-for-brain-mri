@@ -40,6 +40,14 @@ Modular Trainer:
 """
 
 
+def CosineSchedulerWithWarmup(optimizer, warmup_epochs, total_epochs, min_lr=1e-6):
+    warmup_scheduler = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1e-2 , total_iters=warmup_epochs)
+    cosine_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=(total_epochs - warmup_epochs), eta_min=min_lr, last_epoch=total_epochs)
+    scheduler = torch.optim.lr_scheduler.SequentialLR(
+        optimizer, [warmup_scheduler, cosine_scheduler], milestones=[warmup_epochs]
+    )
+    return scheduler
+
 class ModularTrainer(pl.LightningModule):
     def __init__(self, cfg, **kwargs):
         super().__init__()
@@ -58,10 +66,15 @@ class ModularTrainer(pl.LightningModule):
             0
         ]  # get the class from the name
         if self.cfg.training.scheduler is not None:
-            self.scheduler_constructor = [
-                lambda x: getattr(torch.optim.lr_scheduler, name)(x, **values)
-                for name, values in self.cfg.training.scheduler.items()
-            ][0]
+            scheduler_name, scheduler_values = [(name, values) for name, values in self.cfg.training.scheduler.items()][0]
+            if scheduler_name == 'CosineSchedulerWithWarmup': 
+                self.scheduler_constructor = lambda x: CosineSchedulerWithWarmup(x, **scheduler_values)
+            else: 
+                self.scheduler_constructor = lambda x: getattr(torch.optim.lr_scheduler, scheduler_name)(x, **scheduler_values)
+                # self.scheduler_constructor = [
+                #     lambda x: getattr(torch.optim.lr_scheduler, name)(x, **values)
+                #     for name, values in self.cfg.training.scheduler.items()
+                # ][0]
             self.scheduler = self.scheduler_constructor(self.optimizer)
             scheduler_dict = {
                 "scheduler": self.scheduler,

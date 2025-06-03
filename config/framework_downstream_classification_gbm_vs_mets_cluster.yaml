@@ -1,6 +1,0 @@
-defaults:
-  - framework_downstream_classification_gbm_vs_mets.yaml
-  - cluster.yaml
-  - base_config
-  - _self_
-

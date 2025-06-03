@@ -2,7 +2,6 @@ defaults:
   - train_transforms: VariViT
   - norm_transforms: scale_intensity_-1_1.yaml
   - shape_transforms: center
-  # - training: modular_downstream_classification
   - base_config
   - _self_
 
@@ -53,8 +52,8 @@ training:
   ckpt_frequency: 75
   monitoring:
     # frequency: 1 # monitor every 5 epochs -> also validation frequency
-    frequency: 5 # monitor every 5 epochs -> also validation frequency
-  log_images_every_nth_val: 1 # avoid clutter by logging images every 10th epoch (frequency * this)
+    frequency: 1 # monitor every 5 epochs -> also validation frequency
+  log_images_every_nth_val: 1000 # not logging images for non-generative tasks
   # log_metrics_every_nth_val: 1
   log_metrics_every_nth_val: 1
   optimizer:
@@ -62,10 +61,13 @@ training:
       lr: 1e-4
       weight_decay: 0.05  
   scheduler:
-    ReduceLROnPlateau: 
-      mode: min
-      factor: 0.1
-      patience: 10
+    CosineSchedulerWithWarmup: 
+      warmup_epochs: 40
+      total_epochs: ${training.num_epochs}
+    # ReduceLROnPlateau: 
+    #   mode: min
+    #   factor: 0.1
+    #   patience: 10
   tasks: 
     type: 
       - label: MultiMAEClassificationModule

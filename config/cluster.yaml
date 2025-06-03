@@ -1,4 +1,5 @@
-gpus: 4 # 1 for GPU, 0 for CPU
-log_pth: /vol/miltank/projects/bratsmets/multimae_project/logs
+general: 
+  gpus: 4 # 1 for GPU, 0 for CPU
+  log_pth: /vol/miltank/projects/bratsmets/multimae_project/logs
 
 
