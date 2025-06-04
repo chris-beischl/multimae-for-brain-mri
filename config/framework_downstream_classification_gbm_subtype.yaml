@@ -5,6 +5,7 @@ defaults:
   # - training: modular_downstream_classification
   - base_config
   - _self_
+  - cluster
 
 general: 
   train: True  

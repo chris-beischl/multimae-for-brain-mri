@@ -4,6 +4,7 @@ defaults:
   - shape_transforms: center
   - base_config
   - _self_
+  - cluster
 
 name: down_gbm-vs-mets
 
