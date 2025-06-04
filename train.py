@@ -22,6 +22,46 @@ os.environ["WANDB__SERVICE_WAIT"] = "1000"
 
 load_config_store()
 
+def get_downstream_cfg(cfg): 
+    pretrain_checkpoint = cfg['model']['pretrain_path'] 
+    assert pretrain_checkpoint is not None, "cfg.model.pretrain_path must be specified"
+    pretrain_path = pretrain_checkpoint.parent.parent
+    print(f"{pretrain_path=}")
+
+    with hydra.initialize(version_base=None, config_path=str(pretrain_path)):
+        pretrain_cfg = hydra.compose(config_name='config.yaml')
+    # print(OmegaConf.to_yaml(pretrain_cfg))
+    
+    combined_image = pretrain_cfg['datasets']['combined_image']
+    
+    linear = cfg['training'].get('linear', False)
+    if linear: 
+        cfg['training']['freeze_weights'] = ['input_adapters', 'input_pos_embed', 'encoder']
+    cfg_name = f"{cfg['name']}_{pretrain_cfg['name']}{'_linear' if linear else ''}"
+    cfg['name'] = cfg_name
+    
+    print(f"Generate config '{cfg_name}'")
+    print(f"{combined_image=}")
+    print(f"{linear=}")
+
+    pretrain_input_adapters = pretrain_cfg['model']['model_params']['input_tasks']
+    print(f"{pretrain_input_adapters=}")
+
+    pretrain_output_adapters = []
+    print(f"{pretrain_output_adapters=}")
+
+    downstream_output_adapters = cfg['model']['model_params']['output_tasks']
+    print(f"{downstream_output_adapters=}")
+    cfg['datasets']['combined_image'] = combined_image
+    # cfg['model']['pretrain_path'] = f"{pretrain_path}/checkpoints/epoch1199.ckpt"
+    cfg['model']['pretrain_input_adapters'] = pretrain_input_adapters
+    cfg['model']['pretrain_output_adapters'] = pretrain_output_adapters
+    cfg['model']['model_params'] = pretrain_cfg['model']['model_params']
+    cfg['model']['model_params']['output_tasks'] = downstream_output_adapters
+    cfg['model']['model_params']['mask_ratio'] = 0.0
+    cfg['model']['model_params']['use_dirichlet'] = False
+
+    return cfg
 
 def train(cfg, train_loader, val_loader):
 
@@ -99,7 +139,11 @@ def train(cfg, train_loader, val_loader):
 
 @hydra.main(version_base=None, config_path=str(Path.cwd() / "config"))
 def main(cfg: Config) -> None:
-
+    
+    if cfg['model']['pretrain_path'] is not None: 
+        print(f"Pretrain path is not None")
+        hydra.core.global_hydra.GlobalHydra.instance().clear()
+        cfg = get_downstream_cfg(cfg)
     cfg = init_experiment(cfg)
 
     print(OmegaConf.to_yaml(cfg))

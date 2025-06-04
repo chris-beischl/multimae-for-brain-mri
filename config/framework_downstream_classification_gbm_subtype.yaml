@@ -46,6 +46,13 @@ transforms:
   norm: 
     ${norm_transforms}
 
+model:
+  model_params: 
+    output_tasks:
+      - label:
+        - type: LinearOutputAdapter
+        - num_classes: 2
+
 training: 
   num_epochs: 100
   gradient_clip_val: 0.5 

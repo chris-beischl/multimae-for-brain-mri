@@ -13,7 +13,7 @@ datasets:
 model:
   model_params: 
     drop_path_rate: 0.1
-    output_tasks:
-      - label:
-        - type: LinearOutputAdapter
-        - num_classes: 3
+    # output_tasks:
+    #   - label:
+    #     - type: LinearOutputAdapter
+    #     - num_classes: 3

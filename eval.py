@@ -81,7 +81,7 @@ if __name__ == "__main__":
     parser.add_argument('--gpus', '-g', type=int, required=False, help='Number of GPUs to be used.', default=1)
     # parser.add_argument('--sliding-window', '-s', type=bool, required=False, help='Activate sliding window evaluation.', default=False)
     parser.add_argument('--sliding-window', '-s', action='store_true', required=False, help='Activate sliding window evaluation.', default=False)
-    parser.add_argument('--num-workers', '-w', type=bool, required=False, help='Number of dataloader worker.', default=0)
+    parser.add_argument('--num-workers', '-w', type=int, required=False, help='Number of dataloader worker.', default=0)
  
     args = parser.parse_args()
     experiment_name = args.name
