@@ -27,6 +27,15 @@ def get_downstream_cfg(cfg):
     assert pretrain_checkpoint is not None, "cfg.model.pretrain_path must be specified"
     pretrain_path = pretrain_checkpoint.parent.parent
     print(f"{pretrain_path=}")
+   
+    # sadly hydra requires relative paths, so we need to ensure that absolute 
+    # paths are converted into relative ones. 
+    # Also the version of pathlib used for this project cannot compute relative
+    # paths on a different root directory, thus we need os.path.relpath 
+    if pretrain_path.is_absolute(): 
+        src = str(Path.cwd())
+        dest = str(pretrain_path)
+        pretrain_path = Path(os.path.relpath(dest, src))
 
     with hydra.initialize(version_base=None, config_path=str(pretrain_path)):
         pretrain_cfg = hydra.compose(config_name='config.yaml')
