@@ -15,7 +15,3 @@ model_params:
   decoder_embed_dim: 256
   use_x_attn_block: false
   input_tasks: ['images']
-  # output_tasks:
-  #   - label:
-  #     - type: LinearOutputAdapter
-  #     - num_classes: 2

@@ -4,4 +4,6 @@ defaults:
   
 model_params:
   in_channels: 1
+  encoder_pos_embed_type: global_sincos
   input_tasks: ['t1', 't1c', 't2', 'fla']
+  global_img_size: [240,240,160]
