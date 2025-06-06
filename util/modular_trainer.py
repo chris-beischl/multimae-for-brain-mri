@@ -52,15 +52,41 @@ class ModularTrainer(pl.LightningModule):
     def __init__(self, cfg, **kwargs):
         super().__init__()
         self.cfg = cfg
+        self.layerwise_lr_decay_rate = 0.75
 
         self.task_modules = {}
         self.save_hyperparameters(cfg, ignore="model")
 
     def configure_optimizers(self) -> dict:
         """Configure the optimizer for your classifier."""
+        
+        # num_encoder_layer = len(self.model.encoder)
+        # print(f"{num_encoder_layer=}")
+        # base_lr = [kwargs for _, kwargs in self.cfg.training.optimizer.items()][0]['lr']
+        # input_param_group = [param for name, param in self.model.named_parameters() if f"input_adapters." in name] 
+        # output_param_group = [param for name, param in self.model.named_parameters() if f"output_adapters." in name] 
+        # parameter_groups = {}
+        # for layer_idx in range(num_encoder_layer): 
+        #     param_group = [param for name, param in self.model.named_parameters() if f"encoder.{layer_idx}." in name]
+        #     parameter_groups[layer_idx] = param_group
+        # lrs = [base_lr * self.layerwise_lr_decay_rate ** (num_encoder_layer - i + 1) for i in range(num_encoder_layer+2)]
+        # print(f"{lrs=}")
 
+        # optim_groups = [
+        #     {'params': input_param_group, 'lr': base_lr * lrs[0]}
+        # ]
+        # for idx in range(num_encoder_layer): 
+        #     optim_groups.append({
+        #         'params': parameter_groups[idx], 'lr': lrs[idx+1]
+        #     })
+        # optim_groups.append(
+        #     {'params': output_param_group, 'lr': base_lr * lrs[-1]}
+        # )
+
+        # print('group learning rates', {idx: g['lr'] for idx, g in enumerate(optim_groups)})
+        optim_groups = self.model.parameters()
         self.optimizer = [
-            getattr(torch.optim, name)(self.parameters(), **values)
+            getattr(torch.optim, name)(optim_groups, **values)
             for name, values in self.cfg.training.optimizer.items()
         ][
             0
