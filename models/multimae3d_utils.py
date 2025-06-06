@@ -12,6 +12,7 @@ from einops import rearrange
 from timm.models.vision_transformer import Mlp, LayerScale, DropPath, Block
 import random
 
+
 def generate_dirichlet_masked(num_input_tasks: int, alpha, mask_ratio): 
     assert mask_ratio >= (1 - 1/ num_input_tasks), "selected ratio * num_input_tasks > 1 -> Could oversample single distribution"
     dirichlet = Dirichlet(torch.tensor([float(alpha)] * num_input_tasks))
@@ -20,12 +21,14 @@ def generate_dirichlet_masked(num_input_tasks: int, alpha, mask_ratio):
     selected = total_selected * dirichlet.sample()
     return 1 - selected
 
+
 def sample_random_key(d: Union[dict, torch.nn.ModuleDict, list]):
     if isinstance(d, dict) or isinstance(d, torch.nn.ModuleDict): 
         d = list(d.keys())
     if isinstance(d, type({}.keys())):
         d = list(d)
     return random.choice(d)
+
 
 def calc_patchified_dim(
     img_size: Union[int, Tuple[int, int, int]],
@@ -106,6 +109,7 @@ def unshuffle_patches(
             patches[task] = task_patches[torch.arange(batch_size)[:, None], unshuffled_idx, ...]
     return patches
 
+
 # Function taken from Johannes Brandt Code
 def build_3d_sincos_position_embedding(grid_size, embed_dim, temperature=10000.0):
     grid_size = to_3tuple(grid_size)
@@ -145,6 +149,7 @@ def build_3d_sincos_position_embedding(grid_size, embed_dim, temperature=10000.0
     pos_emb = nn.Parameter(pos_emb)
     pos_emb.requires_grad = False
     return pos_emb
+
 
 def build_3d_sincos_position_embedding_as_grid(grid_size, embed_dim, temperature=10000.0):
     grid_size = to_3tuple(grid_size)
@@ -193,6 +198,32 @@ def build_perceptron_position_embedding(num_patches, embed_dim):
     return nn.Parameter(pos_embed)
 
 
+def build_position_embedding(num_patches, embed_dim, pos_embed_type, patchified_dim, patch_size, global_img_size): 
+    global_grid_size = patchified_dim
+    global_img_size = to_3tuple(global_img_size)
+    if pos_embed_type == "perceptron":
+        pos_embed = build_perceptron_position_embedding(
+            num_patches=num_patches, embed_dim=embed_dim
+        )
+    elif pos_embed_type == "sincos":
+        pos_embed = build_3d_sincos_position_embedding(
+            grid_size=patchified_dim, embed_dim=embed_dim
+        )
+    elif pos_embed_type == "global_sincos":
+        ## compute pos_embed based on a larger "global" grid
+        ## any image smaller will be indexed according to position in the global grid
+        ## should have same voxel spacing!! - otherwise interpolate
+        global_grid_size = calc_patchified_dim(global_img_size, patch_size)
+        pos_embed = build_3d_sincos_position_embedding_as_grid(
+            grid_size=global_grid_size, embed_dim=embed_dim
+        )
+    else:
+        raise NotImplementedError(
+            f"pos_embed_type {pos_embed_type} not implemented"
+        )
+    return pos_embed, global_grid_size 
+
+
 def interpolate_pos_embed(
     pos_embed: torch.Tensor,
     old_grid_size: Union[int, Tuple[int, int, int]],
@@ -221,6 +252,7 @@ def interpolate_pos_embed(
     pos_embed = rearrange(pos_embed, "c nx ny nz z -> c (nx ny nz) z")
     return pos_embed
 
+
 def get_cropped_pos_embed(pos_embed, crop_start_coords, crop_end_coords):
     B = crop_start_coords.shape[0]
     C, H, W, D = pos_embed.shape # (C, H, W, D)
@@ -229,20 +261,34 @@ def get_cropped_pos_embed(pos_embed, crop_start_coords, crop_end_coords):
     for i in range(B):
         start_h, start_w, start_d = crop_start_coords[i]
         end_h, end_w, end_d = crop_end_coords[i]
-        # print(f"start: [{start_h}, {start_w}, {start_d}]")
-        # print(f"end: [{end_h}, {end_w}, {end_d}]")
         # Crop the positional embedding
         pos_embed_crop = pos_embed[:, start_h:end_h, start_w:end_w, start_d:end_d]  # (C, H_crop, W_crop, D_crop)
-        # print(f"{pos_embed_crop.shape=}")
         # Flatten spatial dimensions while preserving order
-        # print(pos_embed_crop.shape)
         pos_embed_flat = pos_embed_crop.flatten(1).T # (H_crop*W_crop*D_crop, C)
-        # print(pos_embed_flat.shape)
-        # print(f"{pos_embed_flat.shape=}")
 
         cropped_embeds.append(pos_embed_flat)
     return torch.stack(cropped_embeds, dim=0) # (B, H_crop*W_crop*D_crop, C)
 
+
+def get_batch_pos_embed(batch, pos_embed, pos_embed_type, input_patchified_dim, global_grid_size, patch_size, batch_size):
+    if input_patchified_dim != global_grid_size:
+        if pos_embed_type == "global_sincos": # global_grid is larger than selfpatchified_dim
+            crop_start_patchified = torch.stack([batch["crop_start"][:,i] // patch_size[i] for i in range(3)],dim=-1).long()
+            crop_end_patchified = torch.stack([batch["crop_end"][:,i] // patch_size[i] for i in range(3)],dim=-1).long()
+            batch_pos_embed = get_cropped_pos_embed(pos_embed, crop_start_patchified, crop_end_patchified)
+            patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
+        else: 
+            pos_embed = interpolate_pos_embed(
+                pos_embed, global_grid_size, input_patchified_dim
+            )
+            batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
+            patchified_dim = input_patchified_dim
+    else:
+        pos_embed = pos_embed
+        batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
+        patchified_dim = None
+    return batch_pos_embed, patchified_dim
+    
 
 def remove_range(x: torch.Tensor, r: Tuple[int, int], dim: int = 1) -> torch.Tensor:
     return torch.cat([x[:, : r[0]], x[:, r[1] :]], dim=dim)

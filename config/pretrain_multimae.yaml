@@ -1,0 +1,9 @@
+defaults:
+  - framework_pretrain
+  - model: MultiMAE-B
+  - training: modular_pretraining
+
+name: pretrain_MultiMAE
+
+datasets:
+  combined_image: False

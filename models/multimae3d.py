@@ -22,14 +22,11 @@ from models.multimae3d_utils import (
     unpatchify,
     shuffle_patches,
     unshuffle_patches,
-    build_3d_sincos_position_embedding,
-    build_perceptron_position_embedding,
-    build_3d_sincos_position_embedding_as_grid,
-    interpolate_pos_embed,
-    get_cropped_pos_embed,
     DRLoc,
     generate_dirichlet_masked,
     sample_random_key,
+    build_position_embedding,
+    get_batch_pos_embed,
 )
 from util.setup_functions import resolve_listconfig_of_dicts
 from models.multimae3d_adapters import (
@@ -37,10 +34,10 @@ from models.multimae3d_adapters import (
     SpatialOutputAdapter,
     SegmenterOutputAdapter,
     SETROutputAdapter,
-    UNETROutputAdapter, 
+    UNETROutputAdapter,
     ConvSpatialOutputAdapter,
-    PatchConvSpatialOutputAdapter, 
-    LinearOutputAdapter, 
+    PatchConvSpatialOutputAdapter,
+    LinearOutputAdapter,
 )
 from models import multimae3d_adapters
 from util.setup_functions import get_training_type
@@ -63,9 +60,9 @@ class MultiMAE3D(torch.nn.Module):
         embed_dim: int = 768,
         num_heads: int = 12,
         depth: int = 12,
-        use_dirichlet: bool = False, 
-        leave_one_out: bool = False, 
-        dirichlet_alpha: float = 1.0, 
+        use_dirichlet: bool = False,
+        leave_one_out: bool = False,
+        dirichlet_alpha: float = 1.0,
         mlp_ratio: float = 4.0,
         pos_embed_type: str = "perceptron",  # TODO: add other positional embedding types
         qkv_bias: bool = True,  # as MultiMAE
@@ -73,7 +70,7 @@ class MultiMAE3D(torch.nn.Module):
         attn_drop_rate: float = 0.0,
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),  # as MultiMAE
         num_drloc_pairs: int = 0,
-        token_aggregation: str = None, 
+        token_aggregation: str = None,
         # return_as_image: bool = False,
         *args,
         **kwargs,
@@ -124,9 +121,19 @@ class MultiMAE3D(torch.nn.Module):
             input_adapter.init(embed_dim=embed_dim)
         self.input_adapters = nn.ModuleDict(input_adapters)
 
-        in_channels = self.input_adapters['images'].in_channels if 'images' in self.input_adapters else None
+        in_channels = (
+            self.input_adapters["images"].in_channels
+            if "images" in self.input_adapters
+            else None
+        )
         for _, output_adapter in output_adapters.items():
-            output_adapter.init(enc_embed_dim=embed_dim, enc_depth=self.depth, input_tasks=list(self.input_adapters.keys()), in_channels=in_channels)
+            output_adapter.init(
+                enc_embed_dim=embed_dim,
+                enc_depth=self.depth,
+                input_tasks=list(self.input_adapters.keys()),
+                in_channels=in_channels,
+                global_img_size=global_img_size,
+            )
         self.output_adapters = nn.ModuleDict(output_adapters)
 
         # =====================================================================
@@ -149,46 +156,59 @@ class MultiMAE3D(torch.nn.Module):
 
         # =====================================================================
         # init positional_embeddings
-        self.global_grid_size = self.patchified_dim
-        if self.pos_embed_type == "perceptron":
-            self.pos_embed = build_perceptron_position_embedding(
-                num_patches=self.num_patches, embed_dim=self.embed_dim
-            )
-        elif pos_embed_type == "sincos":
-            self.pos_embed = build_3d_sincos_position_embedding(
-                grid_size=self.patchified_dim, embed_dim=embed_dim
-            )
-        elif pos_embed_type == "global_sincos":
-            ## compute pos_embed based on a larger "global" grid
-            ## any image smaller will be indexed according to position in the global grid
-            ## should have same voxel spacing!! - otherwise interpolate
-            self.global_grid_size = calc_patchified_dim(global_img_size, patch_size)
-            self.pos_embed = build_3d_sincos_position_embedding_as_grid(
-                grid_size=self.global_grid_size, embed_dim=embed_dim
-            )
-        else:
-            raise NotImplementedError(
-                f"pos_embed_type {self.pos_embed_type} not implemented"
-            )
+
+        self.pos_embed, self.global_grid_size = build_position_embedding(
+            num_patches=self.num_patches,
+            embed_dim=embed_dim,
+            pos_embed_type=pos_embed_type,
+            patchified_dim=self.patchified_dim,
+            patch_size=self.patch_size,
+            global_img_size=global_img_size,
+        )
+        # self.global_grid_size = self.patchified_dim
+        # if self.pos_embed_type == "perceptron":
+        #     self.pos_embed = build_perceptron_position_embedding(
+        #         num_patches=self.num_patches, embed_dim=self.embed_dim
+        #     )
+        # elif pos_embed_type == "sincos":
+        #     self.pos_embed = build_3d_sincos_position_embedding(
+        #         grid_size=self.patchified_dim, embed_dim=embed_dim
+        #     )
+        # elif pos_embed_type == "global_sincos":
+        #     ## compute pos_embed based on a larger "global" grid
+        #     ## any image smaller will be indexed according to position in the global grid
+        #     ## should have same voxel spacing!! - otherwise interpolate
+        #     self.global_grid_size = calc_patchified_dim(global_img_size, patch_size)
+        #     self.pos_embed = build_3d_sincos_position_embedding_as_grid(
+        #         grid_size=self.global_grid_size, embed_dim=embed_dim
+        #     )
+        # else:
+        #     raise NotImplementedError(
+        #         f"pos_embed_type {self.pos_embed_type} not implemented"
+        #     )
 
         # =====================================================================
         # init encoder transformer blocks
         dpr = [x.item() for x in torch.linspace(0, drop_path_rate, depth)]
-        self.encoder = nn.Sequential(
-            *[
-                Block(
-                    dim=embed_dim,
-                    num_heads=num_heads,
-                    mlp_ratio=mlp_ratio,
-                    qkv_bias=qkv_bias,
-                    attn_drop=attn_drop_rate,
-                    drop_path=dpr[i],
-                    act_layer=nn.GELU,  # as MultiMAE
-                    norm_layer=norm_layer,  # as MultiMAE
-                )
-                for i in range(depth)
-            ]
-        ) if depth > 0 else None
+        self.encoder = (
+            nn.Sequential(
+                *[
+                    Block(
+                        dim=embed_dim,
+                        num_heads=num_heads,
+                        mlp_ratio=mlp_ratio,
+                        qkv_bias=qkv_bias,
+                        attn_drop=attn_drop_rate,
+                        drop_path=dpr[i],
+                        act_layer=nn.GELU,  # as MultiMAE
+                        norm_layer=norm_layer,  # as MultiMAE
+                    )
+                    for i in range(depth)
+                ]
+            )
+            if depth > 0
+            else None
+        )
 
         # TODO: Weight initialization procedures
         self.initialize_weights()
@@ -235,12 +255,12 @@ class MultiMAE3D(torch.nn.Module):
         permutations: Dict[str, torch.Tensor] = None,
         return_as_image: bool = False,
         use_dirichlet: bool = None,
-        dirichlet_alpha: float = None, 
-        leave_one_out: bool = None, 
+        dirichlet_alpha: float = None,
+        leave_one_out: bool = None,
         # return_as_dict: bool = True,
         return_as_dict: bool = False,
         only_encode: bool = False,
-        token_aggregation: str = None, 
+        token_aggregation: str = None,
     ):
         # 1. Patchify input for each task
         # 2. Mask patches for each task (store perm and mask for each task)
@@ -268,36 +288,45 @@ class MultiMAE3D(torch.nn.Module):
         # Tokenize input for each task
         use_dirichlet = self.use_dirichlet if use_dirichlet is None else use_dirichlet
         leave_one_out = self.leave_one_out if leave_one_out is None else leave_one_out
-        token_aggregation = self.token_aggregation if token_aggregation is None else token_aggregation
+        token_aggregation = (
+            self.token_aggregation if token_aggregation is None else token_aggregation
+        )
         if isinstance(self.mask_ratio, dict):
             mask_ratio = self.mask_ratio.copy() if mask_ratio is None else mask_ratio
-        else: 
+        else:
             mask_ratio = self.mask_ratio if mask_ratio is None else mask_ratio
 
-
-        if leave_one_out: 
+        if leave_one_out:
             loo_key = sample_random_key(self.input_adapters)
-            selected_keys = [key for key in self.input_adapters.keys() if not key == loo_key]
-            # if isinstance(mask_ratio, float): 
+            selected_keys = [
+                key for key in self.input_adapters.keys() if not key == loo_key
+            ]
+            # if isinstance(mask_ratio, float):
             #     mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
             # mask_ratio[loo_key] = 1.0
-        else: 
+        else:
             selected_keys = list(self.input_adapters.keys())
-        
-        # this could be prettier, but for now I leve it at that     
-        if use_dirichlet: 
-            if isinstance(mask_ratio, dict): 
+
+        # this could be prettier, but for now I leve it at that
+        if use_dirichlet:
+            if isinstance(mask_ratio, dict):
                 raise NotImplementedError
-            dirichlet_alpha = self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
+            dirichlet_alpha = (
+                self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
+            )
             # dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
-            dirichlet_mask_ratio = generate_dirichlet_masked(len(selected_keys), dirichlet_alpha, mask_ratio)
-            mask_ratio = {k: dirichlet_mask_ratio[i] for i, k in enumerate(selected_keys)}
-        
-        if leave_one_out: 
-            if isinstance(mask_ratio, float): 
+            dirichlet_mask_ratio = generate_dirichlet_masked(
+                len(selected_keys), dirichlet_alpha, mask_ratio
+            )
+            mask_ratio = {
+                k: dirichlet_mask_ratio[i] for i, k in enumerate(selected_keys)
+            }
+
+        if leave_one_out:
+            if isinstance(mask_ratio, float):
                 mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
             mask_ratio[loo_key] = 1.0
-            
+
         for task in self.input_adapters:
 
             # Patchify task
@@ -311,11 +340,10 @@ class MultiMAE3D(torch.nn.Module):
                 patches_shuffled, perm_idx = shuffle_patches(patches, self.patch_size)
 
             perm_indices[task] = perm_idx
-            
+
             # Compute number of selected (kept) patches
             batch_size = patches.shape[0]
             num_patches = patches.shape[1]
-            
 
             if mask_ratio is None:
                 mr = self.mask_ratio.get(task, mask_ratio)
@@ -341,7 +369,7 @@ class MultiMAE3D(torch.nn.Module):
             if self.input_adapters[task] is None:
                 continue
 
-            if task == "seg": 
+            if task == "seg":
                 selected_shuffled_patches = selected_shuffled_patches.float()
             # print(f"{selected_shuffled_patches.shape=}, {selected_shuffled_patches.dtype=}")
             tokens[task] = self.input_adapters[task](selected_shuffled_patches)
@@ -349,31 +377,41 @@ class MultiMAE3D(torch.nn.Module):
             # check if image has same shape as default. If not interpolte positional embeddings
             input_img_size = x[task].shape[2:]
             input_patchified_dim = calc_patchified_dim(input_img_size, self.patch_size)
-            if input_patchified_dim != self.global_grid_size:
-                if self.pos_embed_type == "global_sincos": # global_grid is larger than self.patchified_dim
-                    crop_start_patchified = torch.stack([x["crop_start"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
-                    crop_end_patchified = torch.stack([x["crop_end"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
-                    # print(f"{task}: {crop_start_patchified=}")
-                    # print(f"{task}: {crop_end_patchified=}")
-                    batch_pos_embed = get_cropped_pos_embed(self.pos_embed, crop_start_patchified, crop_end_patchified)
-                    patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
-                else: 
-                    pos_embed = interpolate_pos_embed(
-                        self.pos_embed, self.global_grid_size, input_patchified_dim
-                    )
-                    batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
-                    patchified_dim = input_patchified_dim
-            else:
-                pos_embed = self.pos_embed
-                batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
-                patchified_dim = None
+
+            batch_pos_embed, patchified_dim = get_batch_pos_embed(
+                batch=x,
+                pos_embed=self.pos_embed,
+                pos_embed_type=self.pos_embed_type,
+                input_patchified_dim=input_patchified_dim,
+                global_grid_size=self.global_grid_size,
+                patch_size=self.patch_size,
+                batch_size=batch_size, 
+            )
+
+            # if input_patchified_dim != self.global_grid_size:
+            #     if self.pos_embed_type == "global_sincos": # global_grid is larger than self.patchified_dim
+            #         crop_start_patchified = torch.stack([x["crop_start"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
+            #         crop_end_patchified = torch.stack([x["crop_end"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
+            #         batch_pos_embed = get_cropped_pos_embed(self.pos_embed, crop_start_patchified, crop_end_patchified)
+            #         patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
+            #     else:
+            #         pos_embed = interpolate_pos_embed(
+            #             self.pos_embed, self.global_grid_size, input_patchified_dim
+            #         )
+            #         batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
+            #         patchified_dim = input_patchified_dim
+            # else:
+            #     pos_embed = self.pos_embed
+            #     batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
+            #     patchified_dim = None
 
             # repeat pos_emb for each batch element
-            
 
             # Shuffle positional embeddings in the same way as patches and only
             # select the first num_selected_patches
             # print(f"{task}: {batch_pos_embed.shape=}")
+
+            
             batch_pos_embed = batch_pos_embed[
                 torch.arange(batch_size)[:, None], perm_idx, ...
             ]
@@ -394,8 +432,10 @@ class MultiMAE3D(torch.nn.Module):
             task_ranges[task] = (lower_bound, upper_bound)
             lower_bound = upper_bound
 
+        # Stack input tokens
         input_tokens = torch.cat([tokens[task] for task in task_order], dim=1)
 
+        # Add [CLS] token(s)
         if self.num_global_tokens > 0:
             # Repeat global tokens for each batch element
             batch_global_tokens = self.global_tokens.repeat(input_tokens.shape[0], 1, 1)
@@ -407,19 +447,18 @@ class MultiMAE3D(torch.nn.Module):
         x_hat = input_tokens
         if self.encoder is None:
             encoder_tokens = [input_tokens]
-        else:  
-            for encoder_block in self.encoder: 
+        else:
+            for encoder_block in self.encoder:
                 x_hat = encoder_block(x_hat)
                 encoder_tokens.append(x_hat)
-            
-        if only_encode: 
-            if token_aggregation is None: 
+
+        if only_encode:
+            if token_aggregation is None:
                 return encoder_tokens
-            if token_aggregation == 'cls': 
-                return [enc[:, : self.num_global_tokens, ... ] for enc in encoder_tokens]
-            if token_aggregation == 'mean': 
+            if token_aggregation == "cls":
+                return [enc[:, : self.num_global_tokens, ...] for enc in encoder_tokens]
+            if token_aggregation == "mean":
                 return [enc.mean(dim=1) for enc in encoder_tokens]
-                
 
         # =====================================================================
         # Pass through DRLoc if needed
@@ -445,7 +484,11 @@ class MultiMAE3D(torch.nn.Module):
             task_range = task_ranges[task] if task in task_ranges else None
             perm_index = perm_indices[task] if task in perm_indices else None
             output_patches = output_adapter(
-                encoder_tokens, task_range, perm_index, patchified_dim, input_images=x, 
+                encoder_tokens,
+                task_range,
+                perm_index,
+                patchified_dim,
+                batch=x,
             )
             # recon_patches = output_patches[:, :num_masked_tokens]
             # reconstructed_patches[task] = recon_patches
@@ -458,7 +501,9 @@ class MultiMAE3D(torch.nn.Module):
                     :, :num_masked_patches
                 ]  # remove the patches ignored by the decoder
 
-            if return_as_image and output_adapter.visualizable:  # only for testing, needs full size
+            if (
+                return_as_image and output_adapter.visualizable
+            ):  # only for testing, needs full size
                 if perm_index is not None:
                     # print(f"has perm_idx")
                     output_patches = unshuffle_patches(output_patches, perm_index)
@@ -531,8 +576,8 @@ def create_multimae(
     pos_embed_type: str = "sincos",
     depth: int = 12,
     num_heads: int = 12,
-    use_dirichlet: bool = False, 
-    dirichlet_alpha: float = 1.0, 
+    use_dirichlet: bool = False,
+    dirichlet_alpha: float = 1.0,
     leave_one_out: bool = False,
     # input_has_learnable_embed: bool = False,
     # decoder_depth: int = 3,
@@ -551,9 +596,11 @@ def create_multimae(
     # seg_output_adapter_type: str = "spatial",
     **kwargs,
 ):
-    
-    encoder_pos_embed_type = cfg.model.model_params.get("encoder_pos_embed_type", pos_embed_type)
-    
+
+    encoder_pos_embed_type = cfg.model.model_params.get(
+        "encoder_pos_embed_type", pos_embed_type
+    )
+
     # prepare input adpaters
     print(f"\nInstantiate input adapters")
     input_adapters = instantiate_input_adapters(cfg, **cfg.model.model_params)
@@ -577,9 +624,9 @@ def create_multimae(
         num_global_tokens=num_global_tokens,
         pos_embed_type=encoder_pos_embed_type,
         num_drloc_pairs=num_drloc_pairs,
-        use_dirichlet=use_dirichlet, 
+        use_dirichlet=use_dirichlet,
         dirichlet_alpha=dirichlet_alpha,
-        leave_one_out=leave_one_out, 
+        leave_one_out=leave_one_out,
         # return_as_image=return_as_image
     )
 
@@ -588,18 +635,28 @@ def instantiate_input_adapters(
     cfg: OmegaConf,
     img_size: Union[int, Tuple[int, int, int]],
     patch_size: Union[int, Tuple[int, int, int]],
-    in_channels: int = 1, 
+    in_channels: int = 1,
     input_tasks: List[str] = None,
     embed_dim: int = 768,
     input_has_learnable_embed: bool = False,
     **kwawrgs,
 ):
-    input_tasks = input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
+    input_tasks = (
+        input_tasks if input_tasks is not None else cfg.datasets.sequences_to_use
+    )
     training_type = get_training_type(cfg)
-    
+
     input_adapters = []
     for task in input_tasks:
-        task_in_channels = cfg.model.model_params.num_seg_classes if (task == 'seg') and (('multilabel' in training_type) or cfg.model.model_params.get('multilabel', False)) else in_channels
+        task_in_channels = (
+            cfg.model.model_params.num_seg_classes
+            if (task == "seg")
+            and (
+                ("multilabel" in training_type)
+                or cfg.model.model_params.get("multilabel", False)
+            )
+            else in_channels
+        )
         adapter = PatchedInputAdapter(
             task_in_channels,
             img_size,
@@ -610,6 +667,7 @@ def instantiate_input_adapters(
         input_adapters.append((task, adapter))
     return OrderedDict(input_adapters)
 
+
 def instantiate_output_adapters(
     cfg: OmegaConf,
     img_size: Union[int, Tuple[int, int, int]],
@@ -618,7 +676,7 @@ def instantiate_output_adapters(
     output_tasks: List[str] = None,
     decoder_embed_dim: int = 256,
     num_seg_classes: int = 3,
-    pos_embed_type: str = "perceptron", 
+    pos_embed_type: str = "perceptron",
     decoder_pos_embed_type: str = None,
     decoder_depth: int = 3,
     decoeder_num_heads: int = 4,
@@ -630,100 +688,121 @@ def instantiate_output_adapters(
     attn_type: str = None,
     seg_output_adapter_type: str = "spatial",
     output_adapter_type: str = "spatial",
-    segmenter_patch_div: int = 1, 
-    classifier: Optional[str] = None, 
-    num_classes: Optional[str] = None, 
-    unetr_use_input: bool = False, 
+    segmenter_patch_div: int = 1,
+    classifier: Optional[str] = None,
+    num_classes: Optional[str] = None,
+    unetr_use_input: bool = False,
     setr_interpolation_mode: str = "nearest",
-    multimodal: bool = True, 
-    unetr_version: int = 1, 
+    multimodal: bool = True,
+    unetr_version: int = 1,
     **kwargs,
 ):
-    
-    training_type = get_training_type(cfg) 
+
+    training_type = get_training_type(cfg)
     adapter_opts = {
-        'img_size': img_size, 
-        'patch_size': patch_size, 
-        'embed_dim': decoder_embed_dim, 
-        'num_heads': decoeder_num_heads,
-        'depth': decoder_depth, 
-        'num_learnable_tokens': decoder_num_learnable_tokens, 
-        'has_learnable_embed': decoder_has_learnable_embed, 
-        # 'use_x_attn_block': use_x_attn_block, 
-        'attn_type': attn_type,
-        'pos_embed_type': decoder_pos_embed_type if decoder_pos_embed_type is not None else pos_embed_type, 
-        'reconstruct_rate': decoder_reconstruct_rate,  
-        'reconstruct_all_testing': decoder_reconstruct_all_testing, 
-        'segmenter_patch_div': segmenter_patch_div, 
-        'unetr_use_input': unetr_use_input,  
-        'setr_interpolation_mode': setr_interpolation_mode,
-        'multimodal': multimodal, 
-        'unetr_version': unetr_version, 
-        'num_classes': num_classes,
+        "img_size": img_size,
+        "patch_size": patch_size,
+        "embed_dim": decoder_embed_dim,
+        "num_heads": decoeder_num_heads,
+        "depth": decoder_depth,
+        "num_learnable_tokens": decoder_num_learnable_tokens,
+        "has_learnable_embed": decoder_has_learnable_embed,
+        # 'use_x_attn_block': use_x_attn_block,
+        "attn_type": attn_type,
+        "pos_embed_type": (
+            decoder_pos_embed_type
+            if decoder_pos_embed_type is not None
+            else pos_embed_type
+        ),
+        "reconstruct_rate": decoder_reconstruct_rate,
+        "reconstruct_all_testing": decoder_reconstruct_all_testing,
+        "segmenter_patch_div": segmenter_patch_div,
+        "unetr_use_input": unetr_use_input,
+        "setr_interpolation_mode": setr_interpolation_mode,
+        "multimodal": multimodal,
+        "unetr_version": unetr_version,
+        "num_classes": num_classes,
     }
 
     # for backwards compatibility
     ADAPTERS = {
-        'spatial': SpatialOutputAdapter, 
-        'segmenter': SegmenterOutputAdapter, 
-        'setr': SETROutputAdapter, 
-        'unetr': UNETROutputAdapter,
-        'conv_spatial': ConvSpatialOutputAdapter, 
-        'patch_conv_spatial': PatchConvSpatialOutputAdapter, 
-        'linear': LinearOutputAdapter,
+        "spatial": SpatialOutputAdapter,
+        "segmenter": SegmenterOutputAdapter,
+        "setr": SETROutputAdapter,
+        "unetr": UNETROutputAdapter,
+        "conv_spatial": ConvSpatialOutputAdapter,
+        "patch_conv_spatial": PatchConvSpatialOutputAdapter,
+        "linear": LinearOutputAdapter,
     }
-    
-    output_tasks = output_tasks if output_tasks is not None else cfg.datasets.sequences_to_use
+
+    output_tasks = (
+        output_tasks if output_tasks is not None else cfg.datasets.sequences_to_use
+    )
     output_adapters = []
-    
+
     task_opts = {}
-    if isinstance(output_tasks[0], str): 
-        output_tasks = [(task, ADAPTERS[seg_output_adapter_type if task == 'seg' else output_adapter_type]) for task in output_tasks]
-    else: 
+    if isinstance(output_tasks[0], str):
+        output_tasks = [
+            (
+                task,
+                ADAPTERS[
+                    seg_output_adapter_type if task == "seg" else output_adapter_type
+                ],
+            )
+            for task in output_tasks
+        ]
+    else:
         output_tasks = resolve_listconfig_of_dicts(output_tasks)
-        for task, value in output_tasks.items(): 
+        for task, value in output_tasks.items():
             if isinstance(value, ListConfig):
                 value = resolve_listconfig_of_dicts(value)
-                task_adapter = value['type']
-                task_opts[task] = {k: v for k, v in value.items() if k != 'type'}
-            else: 
+                task_adapter = value["type"]
+                task_opts[task] = {k: v for k, v in value.items() if k != "type"}
+            else:
                 task_adapter = value
                 task_opts = {}
             output_tasks[task] = task_adapter
-        output_tasks = [(task, getattr(multimae3d_adapters, task_adapter)) for task, task_adapter in output_tasks.items()]
-    
+        output_tasks = [
+            (task, getattr(multimae3d_adapters, task_adapter))
+            for task, task_adapter in output_tasks.items()
+        ]
+
     for task, adapter in output_tasks:
         print(f"- Initialize {task} output adapter:")
         print(f"\t- type: {adapter}")
         print(f"\t- opts: {task_opts.get(task, {})}")
-        task_out_channels = num_seg_classes if task == 'seg' else out_channels
-        task_in_channels = num_seg_classes if 'multilabel' in training_type and task == 'seg' else 1
+        task_out_channels = num_seg_classes if task == "seg" else out_channels
+        task_in_channels = (
+            num_seg_classes if "multilabel" in training_type and task == "seg" else 1
+        )
         # adapter_type = seg_output_adapter_type if task == 'seg' else output_adapter_type
-        # if adapter_type in ADAPTERS: 
+        # if adapter_type in ADAPTERS:
         #     adapter = ADAPTERS[adapter_type]
-        # else: 
+        # else:
         #     adapter = getattr(multimae3d_adapters, adapter_type)
         opts = task_opts.get(task, {})
         for key, value in adapter_opts.items():
             if key not in opts:
                 opts[key] = value
-        if 'in_channels' not in opts:
-            opts['in_channels'] = task_in_channels
-        if 'out_channels' not in opts:
-            opts['out_channels'] = task_out_channels
-            
+        if "in_channels" not in opts:
+            opts["in_channels"] = task_in_channels
+        if "out_channels" not in opts:
+            opts["out_channels"] = task_out_channels
+
         print(f"\t- expanded opts: {opts=}")
-        
+
         adapter = adapter(**opts)
-        output_adapters.append((task,adapter))
- 
-    if classifier == 'linear': 
+        output_adapters.append((task, adapter))
+
+    if classifier == "linear":
         print(f"classifier")
-        assert num_classes is not None, "classification adapter requires number of classes specified"
+        assert (
+            num_classes is not None
+        ), "classification adapter requires number of classes specified"
         adapter = LinearOutputAdapter(
-            num_classes=num_classes, 
+            num_classes=num_classes,
         )
-        output_adapters.append(('label', adapter))
+        output_adapters.append(("label", adapter))
     print(f"\nOutput Adapters: {[adapter[0] for adapter in output_adapters]}")
 
     return OrderedDict(output_adapters)

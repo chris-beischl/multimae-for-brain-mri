@@ -12,6 +12,7 @@ from timm.models.vision_transformer import Block
 from einops import rearrange
 from functools import partial
 import math
+
 # from pytorch_lightning.utilities.model_summary import LayerSummary
 from models.multimae3d_utils import (
     calc_patchified_dim,
@@ -25,7 +26,9 @@ from models.multimae3d_utils import (
     CrossAttention,
     AttentionBlock,
     FullAttention,
-    pop_range, 
+    pop_range,
+    get_batch_pos_embed,
+    build_position_embedding,
 )
 import models.multimae3d_unetr as UNETR
 
@@ -102,12 +105,13 @@ class SpatialOutputAdapter(nn.Module):
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
         use_x_attn_block: bool = False,
-        attn_type: str = None, 
+        attn_type: str = None,
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
+        global_img_size: Tuple[int, int, int] = None,
         *args,
         **kwargs,
     ):
@@ -132,13 +136,16 @@ class SpatialOutputAdapter(nn.Module):
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
         # if attn_type is specified, overwrite use_x_attn_block
-        # this way we retain backwards compatibility while allowing for new features. 
+        # this way we retain backwards compatibility while allowing for new features.
         # At the moment, attn_type can be "default", "cross" or "full"
-        self.use_x_attn_block = use_x_attn_block if attn_type is None else not(attn_type == "default")
-        self.attn_type = attn_type 
+        self.use_x_attn_block = (
+            use_x_attn_block if attn_type is None else not (attn_type == "default")
+        )
+        self.attn_type = attn_type
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
+        self.global_img_size = global_img_size
         self.num_patches = (
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
         )
@@ -152,7 +159,7 @@ class SpatialOutputAdapter(nn.Module):
             )
 
         # embedding that is added to each token for this task
-        self.init_pos_embed()
+        # self.init_pos_embed()
         if self.has_learnable_embed:
             self.learnable_embed = nn.Parameter(torch.randn(1, 1, embed_dim))
 
@@ -177,21 +184,29 @@ class SpatialOutputAdapter(nn.Module):
 
     def init_pos_embed(self):
         # positional embedding
-        if self.pos_embed_type == "perceptron":
-            self.pos_embed = build_perceptron_position_embedding(
-                num_patches=self.patchified_dim[0]
-                * self.patchified_dim[1]
-                * self.patchified_dim[2],
-                embed_dim=self.embed_dim,
-            )
-        elif self.pos_embed_type == "sincos":
-            self.pos_embed = build_3d_sincos_position_embedding(
-                grid_size=self.patchified_dim, embed_dim=self.embed_dim
-            )
-        else:
-            raise NotImplementedError(
-                f"pos_embed_type {self.pos_embed_type} not implemented"
-            )
+        self.pos_embed, self.global_grid_size = build_position_embedding(
+            num_patches=self.num_patches,
+            embed_dim=self.embed_dim,
+            pos_embed_type=self.pos_embed_type,
+            patchified_dim=self.patchified_dim,
+            patch_size=self.patch_size,
+            global_img_size=self.global_img_size,
+        )
+        # if self.pos_embed_type == "perceptron":
+        #     self.pos_embed = build_perceptron_position_embedding(
+        #         num_patches=self.patchified_dim[0]
+        #         * self.patchified_dim[1]
+        #         * self.patchified_dim[2],
+        #         embed_dim=self.embed_dim,
+        #     )
+        # elif self.pos_embed_type == "sincos":
+        #     self.pos_embed = build_3d_sincos_position_embedding(
+        #         grid_size=self.patchified_dim, embed_dim=self.embed_dim
+        #     )
+        # else:
+        #     raise NotImplementedError(
+        #         f"pos_embed_type {self.pos_embed_type} not implemented"
+        #     )
 
     def init_transformer(self):
         if self.use_x_attn_block:
@@ -213,7 +228,7 @@ class SpatialOutputAdapter(nn.Module):
                             drop_path=dpr[i],
                             act_layer=nn.GELU,  # as MultiMAE
                             norm_layer=self.norm_layer,  # as MultiMAE
-                            attn_type=self.attn_type, 
+                            attn_type=self.attn_type,
                         )
                         for i in range(self.depth)
                     ]
@@ -264,7 +279,16 @@ class SpatialOutputAdapter(nn.Module):
             else:
                 self.blocks = nn.Identity()
 
-    def init(self, enc_embed_dim: int, *args, **kwarks):
+    def init(
+        self,
+        enc_embed_dim: int,
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
+        *args,
+        **kwarks,
+    ):
+        if self.global_img_size is None:
+            self.global_img_size = global_img_size
+        self.init_pos_embed()
         self.enc_embed_dim = enc_embed_dim
         self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
 
@@ -274,7 +298,8 @@ class SpatialOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
-        return_all_layers: bool = False, 
+        return_all_layers: bool = False,
+        batch: Optional[Dict[str, torch.Tensor]] = None,
     ):
         # task range contains the range in encoder tokens which belong to this task
         # if task_range is not None:
@@ -283,11 +308,11 @@ class SpatialOutputAdapter(nn.Module):
         #     # if task is not in the encoder tokens, all query tokens will be masked
         #     num_selected_tokens = 0
 
-        # if SpatialOutputAdapter receives a list of encoder tokens (for each 
+        # if SpatialOutputAdapter receives a list of encoder tokens (for each
         # encoder block one), it uses the last layer
-        if isinstance(encoder_tokens, list): 
+        if isinstance(encoder_tokens, list):
             encoder_tokens = encoder_tokens[-1]
-        
+
         num_selected_tokens = (
             task_range[1] - task_range[0] if task_range is not None else 0
         )
@@ -297,6 +322,7 @@ class SpatialOutputAdapter(nn.Module):
             if patchified_dim is None
             else patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
         )
+
         num_masked_tokens = num_patches - num_selected_tokens  # put select ratio here
         if not self.training and self.reconstruct_all_testing:
             reconstruct_rate = 1.0
@@ -315,14 +341,26 @@ class SpatialOutputAdapter(nn.Module):
         masked_tokens = self.mask_token.repeat(batch_size, num_masked_tokens, 1)
 
         # apply same positional embedding to all batches in this task
-        pos_embed = (
-            self.pos_embed
-            if patchified_dim is None
-            else interpolate_pos_embed(
-                self.pos_embed, self.patchified_dim, patchified_dim
-            )
+        batch_pos_embed, patchified_dim = get_batch_pos_embed(
+            batch=batch,
+            pos_embed=self.pos_embed,
+            pos_embed_type=self.pos_embed_type,
+            input_patchified_dim=(
+                self.patchified_dim if patchified_dim is None else patchified_dim
+            ),
+            global_grid_size=self.global_grid_size,
+            patch_size=self.patch_size,
+            batch_size=batch_size,
         )
-        batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
+
+        # pos_embed = (
+        #     self.pos_embed
+        #     if patchified_dim is None
+        #     else interpolate_pos_embed(
+        #         self.pos_embed, self.patchified_dim, patchified_dim
+        #     )
+        # )
+        # batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
 
         # shuffle positional embeddings in the same way as patches
         # only necessary (and possible) if there are selected tokens
@@ -330,7 +368,7 @@ class SpatialOutputAdapter(nn.Module):
         #     batch_pos_embed = batch_pos_embed[
         #         torch.arange(batch_size)[:, None], perm_idx, ...
         #     ]
-        if perm_idx is not None: 
+        if perm_idx is not None:
             batch_pos_embed = batch_pos_embed[
                 torch.arange(batch_size)[:, None], perm_idx, ...
             ]
@@ -341,7 +379,7 @@ class SpatialOutputAdapter(nn.Module):
         # the query only uses context tokens specific for this task
         # if task is not in the encoder tokens, all query tokens will be masked
         if task_range is not None:
-            if self.attn_type == "full": 
+            if self.attn_type == "full":
                 queries, context_tokens = pop_range(context_tokens, task_range)
             else:
                 queries = context_tokens[:, task_range[0] : task_range[1]]
@@ -361,26 +399,28 @@ class SpatialOutputAdapter(nn.Module):
             queries = queries + self.learnable_embed
 
         all_tokens = []
-        if self.depth > 0: 
+        if self.depth > 0:
             if self.use_x_attn_block:
                 # uses cross attention blocks instead of single cross attention
                 # followed by normal transformer blocks
                 x = queries
                 for block in self.blocks:
                     x = block(x, context_tokens)
-                    if return_all_layers: 
+                    if return_all_layers:
                         all_tokens.append(x)
             else:
-                x = self.xattn(self.query_norm(queries), self.context_norm(context_tokens))
+                x = self.xattn(
+                    self.query_norm(queries), self.context_norm(context_tokens)
+                )
                 x = x + self.mlp(self.out_norm(x))
-                
-                for block in self.blocks: 
+
+                for block in self.blocks:
                     x = block(x)
-                    if return_all_layers: 
-                        all_tokens.append(x)    
+                    if return_all_layers:
+                        all_tokens.append(x)
                 # x = self.blocks(x)
             return all_tokens if return_all_layers else x
-        else: 
+        else:
             return [queries] if return_all_layers else queries
 
     def forward(
@@ -389,10 +429,13 @@ class SpatialOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
-        *args, 
-        **kwargs
+        batch: Optional[Dict[str, torch.Tensor]] = None,
+        *args,
+        **kwargs,
     ):
-        x = self._process_tokens(encoder_tokens, task_range, perm_idx, patchified_dim)
+        x = self._process_tokens(
+            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
+        )
 
         # remove learnable tokens
         if self.num_learnable_tokens > 0:
@@ -430,13 +473,14 @@ class SegmenterOutputAdapter(nn.Module):
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
         # use_x_attn_block: bool = False,
-        attn_type: str = None, 
+        attn_type: str = None,
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
         segmenter_patch_div: int = 1,
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
         *args,
         **kwargs,
     ):
@@ -494,17 +538,26 @@ class SegmenterOutputAdapter(nn.Module):
             attn_drop_rate=attn_drop_rate,
             norm_layer=norm_layer,
             # use_x_attn_block=use_x_attn_block,
-            attn_type=attn_type, 
+            attn_type=attn_type,
             num_learnable_tokens=out_channels,
             has_learnable_embed=has_learnable_embed,
             pos_embed_type=pos_embed_type,
             reconstruct_rate=reconstruct_rate,
             reconstruct_all_testing=reconstruct_all_testing,
+            global_img_size=global_img_size,
         )
 
-    def init(self, enc_embed_dim: int, *args, **kwarks):
+    def init(
+        self,
+        enc_embed_dim: int,
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
+        *args,
+        **kwarks,
+    ):
         self.enc_embed_dim = enc_embed_dim
-        self.spatial_output_adapter.init(enc_embed_dim=enc_embed_dim)
+        self.spatial_output_adapter.init(
+            enc_embed_dim=enc_embed_dim, global_img_size=global_img_size
+        )
 
     def forward(
         self,
@@ -512,12 +565,13 @@ class SegmenterOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
-        *args, 
-        **kwargs
+        batch: Optional[Dict[str, torch.Tensor]] = None,
+        *args,
+        **kwargs,
     ):
 
         x = self.spatial_output_adapter._process_tokens(
-            encoder_tokens, task_range, perm_idx, patchified_dim
+            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
         )
 
         if not self.training and self.reconstruct_all_testing:
@@ -616,13 +670,14 @@ class SETROutputAdapter(nn.Module):
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
         # use_x_attn_block: bool = False,
-        attn_type: str = None, 
+        attn_type: str = None,
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
         setr_interpolation_mode: str = "nearest",
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
         *args,
         **kwargs,
     ):
@@ -641,7 +696,7 @@ class SETROutputAdapter(nn.Module):
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
         # self.use_x_attn_block = use_x_attn_block
-        self.attn_type = attn_type 
+        self.attn_type = attn_type
         self.num_learnable_tokens = num_learnable_tokens
         self.has_learnable_embed = has_learnable_embed
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
@@ -671,6 +726,7 @@ class SETROutputAdapter(nn.Module):
             pos_embed_type=pos_embed_type,
             reconstruct_rate=reconstruct_rate,
             reconstruct_all_testing=reconstruct_all_testing,
+            global_img_size=global_img_size,
         )
 
         self._init_decoder()
@@ -742,14 +798,19 @@ class SETROutputAdapter(nn.Module):
             [input_module, *intermediate_modules, output_module]
         )
 
-        # for module in self.setr_decoder: 
+        # for module in self.setr_decoder:
         #     layer_summary = LayerSummary(module)
         #     print(f"{layer_summary.num_parameters=}")
 
-
-    def init(self, enc_embed_dim: int, *args, **kwarks):
+    def init(
+        self,
+        enc_embed_dim: int,
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
+        *args,
+        **kwarks,
+    ):
         self.enc_embed_dim = enc_embed_dim
-        self.spatial_output_adapter.init(enc_embed_dim)
+        self.spatial_output_adapter.init(enc_embed_dim, global_img_size=global_img_size)
 
     def forward(
         self,
@@ -757,11 +818,12 @@ class SETROutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
-        *args, 
-        **kwargs
+        batch: Optional[Dict[str, torch.Tensor]] = None,
+        *args,
+        **kwargs,
     ):
         x = self.spatial_output_adapter._process_tokens(
-            encoder_tokens, task_range, perm_idx, patchified_dim
+            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
         )
 
         x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
@@ -771,10 +833,12 @@ class SETROutputAdapter(nn.Module):
 
         for module in self.setr_decoder:
             x = module(x)
-            x = torch.functional.F.interpolate(x, scale_factor=2, mode=self.setr_interpolation_mode)
+            x = torch.functional.F.interpolate(
+                x, scale_factor=2, mode=self.setr_interpolation_mode
+            )
 
         x = patchify(x, self.patch_size)
-        if perm_idx is not None: 
+        if perm_idx is not None:
             x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
 
         return x
@@ -797,12 +861,13 @@ class ConvSpatialOutputAdapter(nn.Module):
         attn_drop_rate: float = 0.0,  # as MultiMAE
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
         # use_x_attn_block: bool = False,
-        attn_type: str = None, 
+        attn_type: str = None,
         num_learnable_tokens: int = 0,  # MultiMAE has learnable_pos_emb not learnable_tokens, but I first test if we can use same pos embedding for all modalities
         has_learnable_embed: bool = False,
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
         *args,
         **kwargs,
     ):
@@ -853,6 +918,7 @@ class ConvSpatialOutputAdapter(nn.Module):
             pos_embed_type=pos_embed_type,
             reconstruct_rate=reconstruct_rate,
             reconstruct_all_testing=reconstruct_all_testing,
+            global_img_size=global_img_size,
         )
 
         self.out_conv = torch.nn.Sequential(
@@ -872,9 +938,15 @@ class ConvSpatialOutputAdapter(nn.Module):
             ),
         )
 
-    def init(self, enc_embed_dim: int, *args, **kwarks):
+    def init(
+        self,
+        enc_embed_dim: int,
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
+        *args,
+        **kwarks,
+    ):
         self.enc_embed_dim = enc_embed_dim
-        self.spatial_output_adapter.init(enc_embed_dim)
+        self.spatial_output_adapter.init(enc_embed_dim, global_img_size=global_img_size)
 
     def forward(
         self,
@@ -882,11 +954,12 @@ class ConvSpatialOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
-        *args, 
-        **kwargs
+        batch: Optional[Dict[str, torch.Tensor]] = None,
+        *args,
+        **kwargs,
     ):
         x = self.spatial_output_adapter.forward(
-            encoder_tokens, task_range, perm_idx, patchified_dim
+            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
         )
         x = unshuffle_patches(x, perm_idx, self.patch_size)
         x = unpatchify(x, self.img_size, self.patch_size)
@@ -895,7 +968,7 @@ class ConvSpatialOutputAdapter(nn.Module):
         x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
 
         return x
-    
+
 
 class PatchConvSpatialOutputAdapter(nn.Module):
     def __init__(
@@ -920,6 +993,7 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
         *args,
         **kwargs,
     ):
@@ -970,6 +1044,7 @@ class PatchConvSpatialOutputAdapter(nn.Module):
             pos_embed_type=pos_embed_type,
             reconstruct_rate=reconstruct_rate,
             reconstruct_all_testing=reconstruct_all_testing,
+            global_img_size=global_img_size,
         )
 
         self.out_conv = torch.nn.Sequential(
@@ -990,9 +1065,15 @@ class PatchConvSpatialOutputAdapter(nn.Module):
             ),
         )
 
-    def init(self, enc_embed_dim: int, *args, **kwarks):
+    def init(
+        self,
+        enc_embed_dim: int,
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
+        *args,
+        **kwarks,
+    ):
         self.enc_embed_dim = enc_embed_dim
-        self.spatial_output_adapter.init(enc_embed_dim)
+        self.spatial_output_adapter.init(enc_embed_dim, global_img_size=global_img_size)
 
     def forward(
         self,
@@ -1000,20 +1081,21 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
-        *args, 
-        **kwargs
+        batch: Optional[Dict[str, torch.Tensor]] = None,
+        *args,
+        **kwargs,
     ):
         print(f"PatchConvSpatialAdapter start forward")
         x = self.spatial_output_adapter._process_tokens(
-            encoder_tokens, task_range, perm_idx, patchified_dim
+            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
         )
-        
+
         print(f"PatchConvSpatialAdapter after _process_tokens")
         # ConvTranspose3d can only take tensors with 4 or 5 dimensions, not 6
-        # therefore we treat each combination of batch and token as its own 
-        # batch. 
+        # therefore we treat each combination of batch and token as its own
+        # batch.
         batch_size = x.shape[0]
-        
+
         x = rearrange(x, "b t c -> (b t) c")
         print(f"PatchConvSpatialAdapter after rearrange to '(b t) c'")
         x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
@@ -1025,7 +1107,8 @@ class PatchConvSpatialOutputAdapter(nn.Module):
 
         return x
 
-class UNETROutputAdapter(nn.Module): 
+
+class UNETROutputAdapter(nn.Module):
     def __init__(
         self,
         out_channels: int = 2,
@@ -1047,9 +1130,10 @@ class UNETROutputAdapter(nn.Module):
         pos_embed_type: str = "perceptron",
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
-        unetr_use_input: bool = False, 
-        multimodal: bool = True, 
-        unetr_version: int = 1, 
+        unetr_use_input: bool = False,
+        multimodal: bool = True,
+        unetr_version: int = 1,
+        global_img_size: Union[int, Tuple[int, int, int]] = None,
         *args,
         **kwargs,
     ):
@@ -1085,36 +1169,55 @@ class UNETROutputAdapter(nn.Module):
             self.patchified_dim[0] * self.patchified_dim[1] * self.patchified_dim[2]
         )
         self.version = unetr_version
+        self.global_img_size = global_img_size
         self.multimodal = multimodal
         self.visualizable = True
 
-        assert all([p == self.patch_size[0] for p in list(self.patch_size)]), "Currently only square patches are supported"
+        assert all(
+            [p == self.patch_size[0] for p in list(self.patch_size)]
+        ), "Currently only square patches are supported"
         self.depth = int(math.log2(self.patch_size[0]))
         print(f"setting depth to {self.depth}")
         print(f"unetr version: {unetr_version}")
         print(f"unetr img_size: {self.img_size}")
         print(f"unetr patch_size: {self.patch_size}")
         print(f"unetr out_channels: {self.out_channels}")
-        
-        if (enc_embed_dim is not None) and (enc_depth is not None): 
+
+        if (enc_embed_dim is not None) and (enc_depth is not None):
             self.init(enc_embed_dim, enc_depth)
-    
-    def init(self, enc_embed_dim: int, enc_depth: int, input_tasks, in_channels: int = None, *args, **kwarks):
+
+    def init(
+        self,
+        enc_embed_dim: int,
+        enc_depth: int,
+        input_tasks,
+        in_channels: int = None,
+        global_img_size: Tuple[int, int, int] = None,
+        *args,
+        **kwarks,
+    ):
         # assert that the encoder depth is a multiple of the decoder depth:
-        assert enc_depth % self.depth == 0, "Encoder Depth must be a multiple of decoder depth"
-        
-        # TODO: generalize! 
+        assert (
+            enc_depth % self.depth == 0
+        ), "Encoder Depth must be a multiple of decoder depth"
+
+        if global_img_size is None:
+            global_img_size = self.global_img_size
+
+        # TODO: generalize!
         # assert self.depth == 4, "For UNETROutputAdapter, Depth must be 4!"
         self.enc_embed_dim = enc_embed_dim
         self.enc_depth = enc_depth
         self.input_tasks = input_tasks
-        
+
         blocks_per_decoder_adapter = int(enc_depth / self.depth)
-        indices = list(range(blocks_per_decoder_adapter-1, enc_depth, blocks_per_decoder_adapter))
+        indices = list(
+            range(blocks_per_decoder_adapter - 1, enc_depth, blocks_per_decoder_adapter)
+        )
         print(f"initializing UNETR - {indices=}")
-        
-        if self.multimodal: 
-            self.transformer_blocks : List[SpatialOutputAdapter] = nn.ModuleList(
+
+        if self.multimodal:
+            self.transformer_blocks: List[SpatialOutputAdapter] = nn.ModuleList(
                 [
                     SpatialOutputAdapter(
                         out_channels=self.out_channels,
@@ -1136,108 +1239,137 @@ class UNETROutputAdapter(nn.Module):
                         pos_embed_type=self.pos_embed_type,
                         reconstruct_rate=self.reconstruct_rate,
                         reconstruct_all_testing=self.reconstruct_all_testing,
+                        global_img_size=global_img_size,
                     )
                     for _ in range(self.depth)
                 ]
             )
-        else: 
-            # Normal ViT / MAE does not require a CrossAttention 
+        else:
+            # Normal ViT / MAE does not require a CrossAttention
             # / FullAttention Block to combine multiple modalities
             self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
             self.transformer_blocks = None
-        
-        self.in_channels = len([task for task in self.input_tasks if task != 'seg']) if in_channels is None else in_channels
-        base_dim = 64 
+
+        self.in_channels = (
+            len([task for task in self.input_tasks if task != "seg"])
+            if in_channels is None
+            else in_channels
+        )
+        base_dim = 64
         decoder_dim = base_dim * 2 ** (self.depth - 1)
         print(f"{decoder_dim=}")
-        
-        if self.version == 1: 
+
+        if self.version == 1:
             self.decoders = nn.ModuleList(
                 [
+                    (
                         nn.Sequential(
                             UNETR.Conv3DBlock(self.in_channels, base_dim // 2, 3),
-                            UNETR.Conv3DBlock(base_dim // 2, base_dim, 3)
-                        ) if self.unetr_use_input else nn.Identity()
+                            UNETR.Conv3DBlock(base_dim // 2, base_dim, 3),
+                        )
+                        if self.unetr_use_input
+                        else nn.Identity()
+                    )
                 ]
             )
-        if self.version == 2: 
+        if self.version == 2:
             self.decoders = nn.ModuleList(
                 [
-                        nn.Sequential(
-                            UNETR.Conv3DBlock(self.in_channels, base_dim // 2, 3),
-                            UNETR.Conv3DBlock(base_dim // 2, base_dim, 3)
-                        )
+                    nn.Sequential(
+                        UNETR.Conv3DBlock(self.in_channels, base_dim // 2, 3),
+                        UNETR.Conv3DBlock(base_dim // 2, base_dim, 3),
+                    )
                 ]
-            ) 
+            )
         self.decoder_upsamplers = nn.ModuleList()
-        
-        for i in range(1, self.depth): 
+
+        for i in range(1, self.depth):
             decoder = nn.Sequential(
                 UNETR.Deconv3DBlock(self.embed_dim, decoder_dim),
                 *[
-                    UNETR.Deconv3DBlock(decoder_dim // 2 ** j, decoder_dim // 2 ** (j + 1)) 
+                    UNETR.Deconv3DBlock(
+                        decoder_dim // 2**j, decoder_dim // 2 ** (j + 1)
+                    )
                     for j in range(self.depth - 1 - i)
-                ]
+                ],
             )
-            
+
             target_dim = int(base_dim * 2 ** (i - 1))
-            
+
             print(f"{target_dim=}")
             upsampler = nn.Sequential(
-                UNETR.Conv3DBlock(target_dim * 4, target_dim * 2), 
+                UNETR.Conv3DBlock(target_dim * 4, target_dim * 2),
                 UNETR.Conv3DBlock(target_dim * 2, target_dim * 2),
                 UNETR.SingleDeconv3DBlock(target_dim * 2, target_dim),
             )
-            
+
             self.decoders.append(decoder)
             self.decoder_upsamplers.append(upsampler)
-        
-        self.decoder_upsamplers.append(UNETR.SingleDeconv3DBlock(self.embed_dim, decoder_dim)) 
-        
-        # both need to be initialized to be switchable when pretraining with 
-        # no input and finetuning with input 
-        
-        if self.version == 1: 
-            self.decoder_header = \
-                nn.Sequential(
-                    # changed input from 128 to 64 since it doesn't combine with input patches!
-                    UNETR.Conv3DBlock(128, 64) if self.unetr_use_input else UNETR.Conv3DBlock(64, 64),
-                    UNETR.Conv3DBlock(64, 64),
-                    UNETR.SingleConv3DBlock(64, self.out_channels, 1)
-                )
-        if self.version == 2: 
+
+        self.decoder_upsamplers.append(
+            UNETR.SingleDeconv3DBlock(self.embed_dim, decoder_dim)
+        )
+
+        # both need to be initialized to be switchable when pretraining with
+        # no input and finetuning with input
+
+        if self.version == 1:
+            self.decoder_header = nn.Sequential(
+                # changed input from 128 to 64 since it doesn't combine with input patches!
+                (
+                    UNETR.Conv3DBlock(128, 64)
+                    if self.unetr_use_input
+                    else UNETR.Conv3DBlock(64, 64)
+                ),
+                UNETR.Conv3DBlock(64, 64),
+                UNETR.SingleConv3DBlock(64, self.out_channels, 1),
+            )
+        if self.version == 2:
             self.decoder_header_with_input = UNETR.Conv3DBlock(128, 64)
             self.decoder_header_no_input = UNETR.Conv3DBlock(64, 64)
-            
-            self.decoder_header = \
-                nn.Sequential(
-                    # changed input from 128 to 64 since it doesn't combine with input patches!
-                    # UNETR.Conv3DBlock(128, 64) if self.unetr_use_input else UNETR.Conv3DBlock(64, 64),
-                    UNETR.Conv3DBlock(64, 64),
-                    UNETR.SingleConv3DBlock(64, self.out_channels, 1)
-                )
-        
+
+            self.decoder_header = nn.Sequential(
+                # changed input from 128 to 64 since it doesn't combine with input patches!
+                # UNETR.Conv3DBlock(128, 64) if self.unetr_use_input else UNETR.Conv3DBlock(64, 64),
+                UNETR.Conv3DBlock(64, 64),
+                UNETR.SingleConv3DBlock(64, self.out_channels, 1),
+            )
+
     def forward(
         self,
         encoder_tokens,
         task_range: Optional[Tuple[int, int]],
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
-        input_images = None, 
-        *args, 
-        **kwargs
+        batch: Optional[Dict[str, torch.Tensor]] = None,
+        *args,
+        **kwargs,
     ):
-        assert isinstance(encoder_tokens, list), f"encoder_tokens must be list, found {type(encoder_tokens)}"
+        assert isinstance(
+            encoder_tokens, list
+        ), f"encoder_tokens must be list, found {type(encoder_tokens)}"
         blocks_per_decoder_adapter = int(self.enc_depth / self.depth)
-        indices = list(range(blocks_per_decoder_adapter-1, self.enc_depth, blocks_per_decoder_adapter))
+        indices = list(
+            range(
+                blocks_per_decoder_adapter - 1,
+                self.enc_depth,
+                blocks_per_decoder_adapter,
+            )
+        )
 
         z = []
-        for i in range(self.depth): 
-            if self.multimodal: 
-                x = self.transformer_blocks[i]._process_tokens(encoder_tokens[indices[i]], task_range, perm_idx, patchified_dim=self.patchified_dim) 
-            else: 
-                # the first n tokens of encoder_tokens are cls / global tokens. Since we assume that all 
-                x = encoder_tokens[indices[i]][:, -self.num_patches:, ...] 
+        for i in range(self.depth):
+            if self.multimodal:
+                x = self.transformer_blocks[i]._process_tokens(
+                    encoder_tokens[indices[i]],
+                    task_range,
+                    perm_idx,
+                    patchified_dim=self.patchified_dim,
+                    batch=batch
+                )
+            else:
+                # the first n tokens of encoder_tokens are cls / global tokens. Since we assume that all
+                x = encoder_tokens[indices[i]][:, -self.num_patches :, ...]
                 x = self.proj_context(x)
                 # print(f"{x.shape}")
                 # print(encoder_tokens[indices[i]].shape)
@@ -1247,28 +1379,31 @@ class UNETROutputAdapter(nn.Module):
             x = unpatchify(x, self.patchified_dim, patch_size=1)
             # print(f"{x.shape}")
             z.append(x)
-        
+
         zb = self.decoder_upsamplers[-1](z[-1])
-        # print(f"{zb.shape=}") 
-        for i in range(1, self.depth): 
-            za = self.decoders[self.depth - i](z[-i-1])
-            zb = self.decoder_upsamplers[self.depth-i-1](torch.cat([za, zb], dim=1))
+        # print(f"{zb.shape=}")
+        for i in range(1, self.depth):
+            za = self.decoders[self.depth - i](z[-i - 1])
+            zb = self.decoder_upsamplers[self.depth - i - 1](torch.cat([za, zb], dim=1))
             # print(f"{za.shape=}")
             # print(f"{zb.shape=}")
-        if self.unetr_use_input: 
+        if self.unetr_use_input:
             # print(input_images.keys())
-            if 'images' in input_images: 
+            if "images" in batch:
                 # if modalities are already stacked, there is a 'images' object in input_images
                 # and it does not need to be restacked.
-                input_images = input_images['images']
-            else: 
-                # otherwise stack modalities in correct order 
-                input_images = torch.cat([input_images[task] for task in self.input_tasks if task != 'seg'], dim=1) 
+                batch = batch["images"]
+            else:
+                # otherwise stack modalities in correct order
+                batch = torch.cat(
+                    [batch[task] for task in self.input_tasks if task != "seg"],
+                    dim=1,
+                )
             # print(input_images.shape)
-            za = self.decoders[0](input_images)
-            if self.version == 1: 
+            za = self.decoders[0](batch)
+            if self.version == 1:
                 x = self.decoder_header(torch.cat([za, zb], dim=1))
-            if self.version == 2: 
+            if self.version == 2:
                 x = self.decoder_header_with_input(torch.cat([za, zb], dim=1))
                 x = self.decoder_header(x)
             # print(f"{za.shape=}")
@@ -1278,27 +1413,28 @@ class UNETROutputAdapter(nn.Module):
             if self.version == 2:
                 x = self.decoder_header_no_input(zb)
                 x = self.decoder_header(x)
-        
+
         x = patchify(x, patch_size=self.patch_size)
-        
-        if perm_idx is not None: 
+
+        if perm_idx is not None:
             x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
         return x
-    
-class LinearOutputAdapter(nn.Module): 
+
+
+class LinearOutputAdapter(nn.Module):
     def __init__(
         self,
-        num_classes: int = 2, 
+        num_classes: int = 2,
         enc_embed_dim: Optional[int] = None,
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),
         init_scale: float = 1.0,
         num_global_tokens: int = 1,
-        token_aggregation: Literal['cls', 'cls-mean', 'mean'] = 'cls',  
+        token_aggregation: Literal["cls", "cls-mean", "mean"] = "cls",
         *args,
         **kwargs,
     ):
         super().__init__()
-        
+
         # binary classification is done with 1 class, not 2 classes
         self.num_classes = 1 if num_classes == 2 else num_classes
         self.enc_embed_dim = enc_embed_dim
@@ -1307,39 +1443,43 @@ class LinearOutputAdapter(nn.Module):
         self.num_global_tokens = num_global_tokens
         self.token_aggregation = token_aggregation
         self.visualizable = False
-        
-        if enc_embed_dim is not None: 
+
+        if enc_embed_dim is not None:
             self.init(enc_embed_dim=enc_embed_dim)
-            
-    def init(self, enc_embed_dim: int, *args, **kwargs): 
+
+    def init(self, enc_embed_dim: int, *args, **kwargs):
         self.enc_embed_dim = enc_embed_dim
-        
+
         self.norm = self.norm_layer(enc_embed_dim)
-        self.head = nn.Linear(enc_embed_dim, self.num_classes) if self.num_classes > 0 else nn.Identity()
-        
+        self.head = (
+            nn.Linear(enc_embed_dim, self.num_classes)
+            if self.num_classes > 0
+            else nn.Identity()
+        )
+
         self.apply(self._init_weights)
         self.head.weight.data.mul_(self.init_scale)
         self.head.bias.data.mul_(self.init_scale)
-        
-    def _init_weights(self, m): 
-        if isinstance(m, nn.Linear): 
+
+    def _init_weights(self, m):
+        if isinstance(m, nn.Linear):
             trunc_normal_(m.weight, std=0.02)
-            if m.bias is not None: 
+            if m.bias is not None:
                 nn.init.constant_(m.bias, 0)
-        elif isinstance(m, nn.LayerNorm): 
+        elif isinstance(m, nn.LayerNorm):
             nn.init.constant_(m.bias, 0)
             nn.init.constant_(m.weight, 1.0)
-            
-    def forward(self, encoder_tokens: torch.Tensor, *args, **kwargs): 
-        if isinstance(encoder_tokens, list): 
+
+    def forward(self, encoder_tokens: torch.Tensor, *args, **kwargs):
+        if isinstance(encoder_tokens, list):
             encoder_tokens = encoder_tokens[-1]
-        
-        # CLS tokens at the beginning
-            if self.token_aggregation == 'cls': 
+
+            # CLS tokens at the beginning
+            if self.token_aggregation == "cls":
                 x = encoder_tokens[:, 0]
-            if self.token_aggregation == 'cls-mean':
-                x = encoder_tokens[:, :self.num_global_tokens].mean(dim=1)
-            if self.token_aggregation == 'mean': 
+            if self.token_aggregation == "cls-mean":
+                x = encoder_tokens[:, : self.num_global_tokens].mean(dim=1)
+            if self.token_aggregation == "mean":
                 x = encoder_tokens.mean(dim=1)
         # x = encoder_tokens[:, 0]
         x = self.head(self.norm(x))
