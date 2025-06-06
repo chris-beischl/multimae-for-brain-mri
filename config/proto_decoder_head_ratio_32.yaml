@@ -1,0 +1,13 @@
+defaults:
+  - proto_pretrain_cfg_cluster.yaml
+  - model: proto_multimae
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+model: 
+  model_params: 
+    decoder_heads: 8
+    
+name: proto_decoder_head_ratio_32
+
