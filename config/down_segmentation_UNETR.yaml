@@ -19,4 +19,6 @@ model:
       - seg:
         - type: UNETROutputAdapter
         - out_channels: 3
-        - multimodal: false
+        - multimodal: False
+        - unetr_use_input: True
+        - unetr_version: 2 

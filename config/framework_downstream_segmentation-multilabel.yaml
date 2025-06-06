@@ -54,6 +54,8 @@ model:
         - type: UNETROutputAdapter
         - out_channels: 3
         - multimodal: True
+        - unetr_use_input: True
+        - unetr_version: 2 
 
 training: 
   num_epochs: 100
@@ -80,7 +82,7 @@ training:
     #   patience: 10
   tasks:
     type: 
-      - seg: MultiMAESegmentationModule
+      - seg: MultiMAEMultilabelSegmentationModule
   loss:
     loss_instances:
       # define loss per modality - needs to be list or hydra gives repeated keys error

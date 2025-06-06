@@ -1,6 +1,6 @@
 defaults:
   - model: MultiViT-B
-  - framework_downstream_segmentation-singlelabel
+  - framework_downstream_segmentation-multilabel
   # - cluster
   - base_config
   - _self_
@@ -13,8 +13,10 @@ datasets:
 model:
   model_params: 
     drop_path_rate: 0.1
-    # output_tasks:
-    #   - seg:
-    #     - type: UNETROutputAdapter
-    #     - out_channels: 4
-    #     - multimodal: True
+    output_tasks:
+      - seg:
+        - type: UNETROutputAdapter
+        - out_channels: 3
+        - multimodal: True
+        - unetr_use_input: True
+        - unetr_version: 2 
