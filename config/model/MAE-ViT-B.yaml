@@ -1,0 +1,11 @@
+defaults: 
+  - ViT-B
+  - _self_
+
+model_params:  
+  mask_ratio: 0.75
+  decoder_pos_embed_type: 'perceptron'
+  output_tasks:
+    - images: 
+        - type: SpatialOutputAdapter
+        - out_channels: 4

@@ -38,6 +38,7 @@ config/*.yaml
 !config/cluster.yaml
 !config/linear.yaml
 !config/down_*.yaml
+!config/pretrain_*.yaml
 .hydra/
 *.log
 *.pt

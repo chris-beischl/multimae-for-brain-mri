@@ -1,0 +1,30 @@
+num_epochs: 1200
+gradient_clip_val: 0.5 
+grad_acc_steps: 1
+ckpt_frequency: 200
+monitoring:
+  # frequency: 1 # monitor every 5 epochs -> also validation frequency
+  frequency: 5 # monitor every 5 epochs -> also validation frequency
+log_images_every_nth_val: 1 # avoid clutter by logging images every 10th epoch (frequency * this)
+# log_metrics_every_nth_val: 1
+log_metrics_every_nth_val: 5
+optimizer:
+  AdamW:
+    lr: 1e-4
+    weight_decay: 0.05  
+scheduler:
+  ReduceLROnPlateau: 
+    mode: min
+    factor: 0.1
+    patience: 10
+tasks:
+  type: 
+    - images: MultiMAEAutoencoderModule
+loss:
+  loss_instances:
+    # define loss per modality - needs to be list or hydra gives repeated keys error
+    - MSELoss: {}
+
+  loss_weights: [1.0]
+
+
