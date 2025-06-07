@@ -1,6 +1,6 @@
 defaults:
   - framework_pretrain
-  - model: MAE-ViT-B
+  - model: MAE-B
   - training: modular_pretraining_mae
 
 name: pretrain_MAE

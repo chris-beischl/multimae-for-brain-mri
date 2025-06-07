@@ -1,0 +1,16 @@
+defaults:
+  - proto_pretrain_cfg_cluster.yaml
+  - model: proto_multimae
+  - training: modular_pretraining
+  - base_config
+  - _self_
+
+model: 
+  model_params: 
+    decoder_heads: 8
+    encoder_pos_embed_type: 'global_sincos'  
+    use_x_attn_block: false
+    attn_type: default 
+    
+name: proto_DH-32_global_sincos_no_fattn
+
