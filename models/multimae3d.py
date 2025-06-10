@@ -71,6 +71,7 @@ class MultiMAE3D(torch.nn.Module):
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),  # as MultiMAE
         num_drloc_pairs: int = 0,
         token_aggregation: str = None,
+        eval_masking: bool = True, 
         # return_as_image: bool = False,
         *args,
         **kwargs,
@@ -106,6 +107,7 @@ class MultiMAE3D(torch.nn.Module):
         self.num_drloc_pairs = num_drloc_pairs
         # self.return_as_image = return_as_image
         self.token_aggregation = token_aggregation
+        self.eval_masking = eval_masking
 
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
@@ -286,6 +288,12 @@ class MultiMAE3D(torch.nn.Module):
         input_img_size = None
         input_patchified_dim = None
         # Tokenize input for each task
+        
+        if not(self.training) and not(self.eval_masking): 
+            use_dirichlet = False if use_dirichlet is None else use_dirichlet
+            leave_one_out = False if leave_one_out is None else leave_one_out
+            mask_ratio = 0.0 if mask_ratio is None else mask_ratio
+        
         use_dirichlet = self.use_dirichlet if use_dirichlet is None else use_dirichlet
         leave_one_out = self.leave_one_out if leave_one_out is None else leave_one_out
         token_aggregation = (

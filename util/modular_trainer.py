@@ -446,9 +446,9 @@ class MAEModularTrainer(ModularTrainer):
                     )
 
             # Compute test loss
-            pred = outputs[reconstruction_type][task]
-            target = batch[task]
-            loss_val = task_module.loss(pred, target)
+            # pred = outputs[reconstruction_type][task]
+            # target = batch[task]
+            loss_val = task_module.comp_loss(outputs, batch)
             total_loss += loss_val * self.task_loss_weights[task]
             # log los for each task
             task_results["loss"] = (
