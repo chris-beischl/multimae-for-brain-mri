@@ -2,6 +2,7 @@ defaults:
   - framework_pretrain
   - model: MultiMAE-B
   - training: modular_pretraining
+  - _self_
 
 name: pretrain_MultiMAE
 

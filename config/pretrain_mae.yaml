@@ -2,6 +2,7 @@ defaults:
   - framework_pretrain
   - model: MAE-B
   - training: modular_pretraining_mae
+  - _self_
 
 name: pretrain_MAE
 
