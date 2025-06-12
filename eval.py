@@ -130,6 +130,11 @@ if __name__ == "__main__":
     seg_channels = cfg.model.model_params.get('num_seg_classes', 1)
     img_size = cfg.model.model_params.get('img_size')
     
+    # ensure no masking is applied: 
+    cfg.model.model_params.mask_ratio = 0.0 
+    cfg.model.model_params.use_dirichlet = False
+    
+    
     if sliding_window: 
         with open_dict(cfg): 
             cfg['transforms']['sliding_window'] = DictConfig({
@@ -154,6 +159,7 @@ if __name__ == "__main__":
     data_cfg.loader.num_workers = n_workers
     if batch_size is not None: 
         data_cfg.loader.batch_size.test = batch_size
+
 
     # load test_data
     train_val_data, test_data, train_transforms, test_transforms = get_datasets(data_cfg)

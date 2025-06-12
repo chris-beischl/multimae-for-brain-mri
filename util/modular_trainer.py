@@ -257,6 +257,12 @@ class MAEModularTrainer(ModularTrainer):
         if self.cfg.model.model_params.encoder_pos_embed_type == "global_sincos":
             print(f"ignore encoder_pos_embed for checkpoints to save space")
             self.ignore_parameters.append("model.pos_embed")
+        for task, decoder in self.model.output_adapters.items(): 
+            if getattr(decoder, 'pos_embed_type', None) == "global_sincos": 
+                for name, _ in self.named_parameters(): 
+                    if all([w in name for w in ['output_adapters', 'pos_embed', task]]): 
+                        print(f"ignore decoder pos_embed for task {task}")
+                        self.ignore_parameters.append(name)
 
     def on_save_checkpoint(self, checkpoint):
         # remove all parameters with key in self.ignore_parameters from
@@ -499,7 +505,7 @@ class MAEModularTrainer(ModularTrainer):
                 task_metrics, n_samples = task_module.epoch_end_comp_metrics()
                 for name, metric_value in task_metrics.items():
                     self.log(
-                        f"val/{name}/{task}",
+                        f"test/{name}/{task}",
                         metric_value,
                         on_epoch=True,
                         sync_dist=True,

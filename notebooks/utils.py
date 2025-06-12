@@ -194,13 +194,14 @@ def visualize(
             raise ValueError(
                 f"Batch has {batch['images'].shape[1]} images, but input_tasks is {input_tasks}"
             )
-    pred_uses_images = False
-    if has_pred and 'images' in pred['selected_patches'].keys(): 
-        pred_uses_images = True
-        if output_tasks is None or len(output_tasks) != pred['selected_patches']['images'].shape[-4]:
-            raise ValueError(
-                f"Pred has {pred['selected_patches']['images'].shape[1]} images, but output_tasks is {output_tasks}"
-            )
+    select_uses_images = 'images' in pred['selected_patches'].keys()
+    pred_uses_images = 'images' in pred['reconstructed_patches'].keys()
+    # if has_pred and 'images' in pred['selected_patches'].keys(): 
+    #     pred_uses_images = True
+    #     if output_tasks is None or len(output_tasks) != pred['selected_patches']['images'].shape[-4]:
+    #         raise ValueError(
+    #             f"Pred has {pred['selected_patches']['images'].shape[-4]} images, but output_tasks is {output_tasks}"
+    #         )
 
     if not has_batch and not has_pred:
         raise ValueError("Either batch or pred must be provided")
@@ -272,7 +273,7 @@ def visualize(
         # if slice is provided, we use the slice modulo the number of slices
         # to avoid out of bounds errors
         slice = slice % n_slices
-    fig, axs = plt.subplots(y_elem, x_elem, figsize=(5 * x_elem, 5 * y_elem))
+    fig, axs = plt.subplots(y_elem, x_elem, figsize=(5 * x_elem, 5 * y_elem), squeeze=False)
 
     # iterate over all tasks: 
     for i, task in enumerate(all_tasks):

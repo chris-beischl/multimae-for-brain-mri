@@ -496,6 +496,7 @@ class SegmenterOutputAdapter(nn.Module):
         self.embed_dim = embed_dim
         self.num_heads = num_heads
         self.depth = depth
+        self.pos_embed_type = pos_embed_type
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
         # self.use_x_attn_block = use_x_attn_block
@@ -695,6 +696,7 @@ class SETROutputAdapter(nn.Module):
         self.depth = depth
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
+        self.pos_embed_type = pos_embed_type
         # self.use_x_attn_block = use_x_attn_block
         self.attn_type = attn_type
         self.num_learnable_tokens = num_learnable_tokens
@@ -886,6 +888,7 @@ class ConvSpatialOutputAdapter(nn.Module):
         self.conv_channels = conv_channels
         self.num_heads = num_heads
         self.depth = depth
+        self.pos_embed_type = pos_embed_type
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
         # self.use_x_attn_block = use_x_attn_block
@@ -1012,6 +1015,7 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         self.conv_channels = conv_channels
         self.num_heads = num_heads
         self.depth = depth
+        self.pos_embed_type = pos_embed_type
         self.reconstruct_rate = reconstruct_rate
         self.reconstruct_all_testing = reconstruct_all_testing
         # self.use_x_attn_block = use_x_attn_block
