@@ -15,8 +15,8 @@ model:
     drop_path_rate: 0.1
     decoder_depth: 0 
     attn_type: default
-    decoder_pos_embed_type: perceptron
-    decoder_embed_dim: 256
+    decoder_pos_embed_type: global_sincos
+    decoder_embed_dim: 384
     output_tasks:
       - seg:
         - type: UNETROutputAdapter

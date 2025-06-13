@@ -31,8 +31,8 @@ datasets:
 loader:
   num_workers: 16
   batch_size:
-    train: 2 # per gpu, 19 seems to be the max for 48G
-    test: 2
+    train: 16 # per gpu, 19 seems to be the max for 48G
+    test: 16
   shuffle:
     train: True
     test: False
@@ -64,9 +64,9 @@ training:
   ckpt_frequency: 25
   monitoring:
     # frequency: 1 # monitor every 5 epochs -> also validation frequency
-    frequency: 5 # monitor every 5 epochs -> also validation frequency
-  log_images_every_nth_val: 1 # not logging images for non-generative tasks
-  log_metrics_every_nth_val: 1
+    frequency: 1 # monitor every 5 epochs -> also validation frequency
+  log_images_every_nth_val: 10 # not logging images for non-generative tasks
+  log_metrics_every_nth_val: 10
   # log_metrics_every_nth_val: 1
   optimizer:
     AdamW:
