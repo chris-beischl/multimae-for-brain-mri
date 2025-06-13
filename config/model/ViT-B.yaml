@@ -10,8 +10,9 @@ model_params:
   use_dirichlet: false
   decoder_reconstruct_rate: 1.0
   encoder_pos_embed_type: 'sincos'
-  decoder_depth: 0
-  decoder_num_heads: 4
-  decoder_embed_dim: 256
+  decoder_pos_embed_type: 'sincos'
+  decoder_depth: 2 
+  decoder_embed_dim: 384
+  decoder_num_heads: 12
   use_x_attn_block: false
   input_tasks: ['images']

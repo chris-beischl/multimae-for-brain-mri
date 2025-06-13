@@ -11,8 +11,6 @@ model_params:
   # transformer block if only one task (images) is used.
   attn_type: full  
   decoder_depth: 8
-  decoder_num_heads: 12
-  decoder_embed_dim: 384 
   output_tasks:
     - images: 
         - type: SpatialOutputAdapter

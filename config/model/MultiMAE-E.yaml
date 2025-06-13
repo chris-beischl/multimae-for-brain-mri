@@ -1,15 +1,11 @@
 defaults: 
-  - MultiViT-B
+  - MultiViT-E
   - _self_
 
 model_params:  
   mask_ratio: 0.75 # equal for all modalities
   use_dirichlet: True
   decoder_reconstruct_rate: 1.0
-  decoder_pos_embed_type: 'global_sincos'
-  decoder_depth: 2
-  decoder_num_heads: 12
-  decoder_embed_dim: 384
   use_x_attn_block: False
   attn_type: full
   output_tasks:

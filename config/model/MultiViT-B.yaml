@@ -5,5 +5,9 @@ defaults:
 model_params:
   in_channels: 1
   encoder_pos_embed_type: global_sincos
+  decoder_pos_embed_type: perceptron
+  decoder_depth: 2 
+  decoder_embed_dim: 256
+  decoder_num_heads: 8
   input_tasks: ['t1', 't1c', 't2', 'fla']
   global_img_size: [240,240,160]

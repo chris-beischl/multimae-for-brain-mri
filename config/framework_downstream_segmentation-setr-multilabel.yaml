@@ -49,8 +49,6 @@ transforms:
 
 model:
   model_params: 
-    decoder_embed_dim: 384
-    decoder_num_heads: 12
     output_tasks:
       - seg:
         - type: SETROutputAdapter

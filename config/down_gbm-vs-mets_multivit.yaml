@@ -1,5 +1,5 @@
 defaults:
-  - model: MultiViT-B
+  - model: MultiViT-E
   - framework_downstream_classification_gbm_vs_mets
   # - cluster
   - base_config
