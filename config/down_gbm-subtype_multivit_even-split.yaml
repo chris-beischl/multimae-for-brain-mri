@@ -1,0 +1,22 @@
+defaults:
+  - model: MultiViT-B
+  - framework_downstream_classification_gbm_subtype
+  # - cluster
+  - base_config
+  - _self_
+
+name: MultiViT_gbm-subtype_even-split
+
+datasets: 
+  combined_image: False
+  train_paths_json: ./datasets/paths_train_even_split.json
+  val_paths_json: ./datasets/paths_val_even_split.json
+  test_paths_json: ./datasets/paths_test_even_split.json
+
+model:
+  model_params: 
+    drop_path_rate: 0.1
+    # output_tasks:
+    #   - label:
+    #     - type: LinearOutputAdapter
+    #     - num_classes: 3

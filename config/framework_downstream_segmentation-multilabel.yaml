@@ -49,13 +49,15 @@ transforms:
 
 model:
   model_params: 
+    decoder_embed_dim: 384
+    decoder_num_heads: 12
     output_tasks:
       - seg:
         - type: UNETROutputAdapter
         - out_channels: 3
         - multimodal: True
         - unetr_use_input: True
-        - unetr_version: 2 
+        - unetr_version: 2
 
 training: 
   num_epochs: 100
@@ -64,7 +66,7 @@ training:
   ckpt_frequency: 25
   monitoring:
     # frequency: 1 # monitor every 5 epochs -> also validation frequency
-    frequency: 1 # monitor every 5 epochs -> also validation frequency
+    frequency: 5 # monitor every 5 epochs -> also validation frequency
   log_images_every_nth_val: 1 # not logging images for non-generative tasks
   log_metrics_every_nth_val: 1
   # log_metrics_every_nth_val: 1
@@ -87,7 +89,7 @@ training:
     loss_instances:
       # define loss per modality - needs to be list or hydra gives repeated keys error
       - DiceLoss:
-          include_background: False
+          include_background: True
           to_onehot_y: False
           softmax: False
           sigmoid: True
