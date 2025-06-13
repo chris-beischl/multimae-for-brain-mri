@@ -260,7 +260,7 @@ class MAEModularTrainer(ModularTrainer):
         for task, decoder in self.model.output_adapters.items(): 
             if getattr(decoder, 'pos_embed_type', None) == "global_sincos": 
                 for name, _ in self.named_parameters(): 
-                    if all([w in name for w in ['output_adapters', 'pos_embed', task]]): 
+                    if all([w in name for w in ['output_adapters', 'pos_embed', f".{task}."]]): 
                         print(f"ignore decoder pos_embed for task {task}")
                         self.ignore_parameters.append(name)
 
