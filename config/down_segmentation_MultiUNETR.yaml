@@ -12,6 +12,7 @@ datasets:
 
 model:
   model_params: 
+    img_size: [128, 128, 128]
     drop_path_rate: 0.1
     decoder_depth: 0 
     attn_type: default
