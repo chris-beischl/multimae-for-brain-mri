@@ -54,6 +54,8 @@ model:
         - type: SETROutputAdapter
         - out_channels: 3
         - setr_interpolation_mode: trilinear
+        - setr_version: 1
+        - setr_embed_dim: 256
 
 training: 
   num_epochs: 100

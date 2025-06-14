@@ -124,6 +124,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             img = batch["images"]
         else: 
             img = torch.cat([batch[task] for task in self.input_tasks_no_seg], dim=1)
+        img_channels = img.shape[1]
 
         if self.seg_type is not None and self.seg_type in self.input_tasks:
         # if self.seg_type is not None and self.seg_type in batch:
@@ -131,7 +132,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             img = torch.cat([img, seg], dim=1)
 
         seg_merged_shape = (img.shape[0], self.seg_channels) + img.shape[-3:] 
-        merged_shape = (img.shape[0], 1) + img.shape[-3:]
+        merged_shape = (img.shape[0], img_channels) + img.shape[-3:]
 
         outputs = []
         locations = []
@@ -162,7 +163,8 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             if self.seg_type in self.input_tasks: 
             # if self.seg_type in batch: 
                 split_batch = self.split_seg_from_imgs(split_batch)
-            split_batch = self.split_imgs(split_batch)
+            if "images" not in batch: 
+                split_batch = self.split_imgs(split_batch)
             
             outputs.append(
                 # predictor.infer(split_batch)

@@ -385,6 +385,26 @@ class DRLoc(nn.Module):
         return pred_distances, distances
         # print(f"{distances.shape=}, {pred_distances.shape=}")
 
+class SpecificLayerNorm(torch.nn.LayerNorm): 
+    def __init__(self, dim, normalized_shape, eps = 0.00001, elementwise_affine = True, bias = True, device=None, dtype=None):
+        super().__init__(normalized_shape, eps, elementwise_affine, bias, device, dtype)
+        self.dim = dim 
+        
+    def forward(self, input: torch.Tensor) -> torch.Tensor: 
+        # print(input.shape)
+        # input = input.movedim(self.dim, -1)
+        permutation = list(range(input.dim()))
+        permutation.append(permutation.pop(self.dim))
+        input = input.permute(permutation)
+        # print(input.shape)
+        input = super().forward(input)
+        # print(input.shape)
+        # input = input.movedim(-1, self.dim)
+        permutation = list(range(input.dim()))
+        permutation.insert(self.dim, permutation.pop(-1))
+        input = input.permute(permutation)
+        # print(input.shape)
+        return input
 
 # =============================================================================
 # CrossAttention and CrossAttentionBlock

@@ -25,6 +25,7 @@ from models.multimae3d_utils import (
     interpolate_pos_embed,
     CrossAttention,
     AttentionBlock,
+    SpecificLayerNorm,
     FullAttention,
     pop_range,
     get_batch_pos_embed,
@@ -662,7 +663,7 @@ class SETROutputAdapter(nn.Module):
         patch_size: Union[int, Tuple[int, int, int]] = (16, 16, 16),
         enc_embed_dim: Optional[int] = None,
         embed_dim: int = 768,
-        setr_embed_dim: int = 256,
+        setr_embed_dim: int = None,
         num_heads: int = 8,  # as MultiMAE
         depth: int = 2,  # as MultiMAE
         mlp_ratio: float = 4.0,
@@ -678,6 +679,7 @@ class SETROutputAdapter(nn.Module):
         reconstruct_rate: float = 1.0,  # among the masked tokens, how many are reconstructed
         reconstruct_all_testing: bool = True,  # if True, all tokens are reconstructed during testing
         setr_interpolation_mode: str = "nearest",
+        setr_version: int = 1,
         global_img_size: Union[int, Tuple[int, int, int]] = None,
         *args,
         **kwargs,
@@ -707,6 +709,7 @@ class SETROutputAdapter(nn.Module):
         )
         self.visualizable = True
         self.setr_interpolation_mode = setr_interpolation_mode
+        self.setr_version = setr_version
 
         self.spatial_output_adapter = SpatialOutputAdapter(
             out_channels=out_channels,
@@ -731,7 +734,7 @@ class SETROutputAdapter(nn.Module):
             global_img_size=global_img_size,
         )
 
-        self._init_decoder()
+        # self._init_decoder()
 
     def _init_decoder(self):
         input_module = torch.nn.Sequential(
@@ -741,7 +744,8 @@ class SETROutputAdapter(nn.Module):
                 kernel_size=3,
                 padding=1,
             ),
-            torch.nn.LayerNorm(self.patchified_dim),
+            # torch.nn.LayerNorm(self.patchified_dim),
+            SpecificLayerNorm(dim=1, normalized_shape=self.setr_embed_dim),
             # torch.nn.LayerNorm([self.setr_embed_dim, *self.patchified_dim]),
             torch.nn.ReLU(),
         )
@@ -759,40 +763,82 @@ class SETROutputAdapter(nn.Module):
         # intermediate modules
         intermediate_modules = [
             torch.nn.Sequential(
-                torch.nn.Conv3d(
-                    in_channels=self.setr_embed_dim,
-                    out_channels=self.setr_embed_dim,
-                    kernel_size=3,
-                    padding=1,
+                (
+                    torch.nn.Conv3d(
+                        in_channels=self.setr_embed_dim,
+                        out_channels=self.setr_embed_dim,
+                        kernel_size=3,
+                        padding=1,
+                    )
+                    if self.setr_version == 1
+                    else torch.nn.Conv3d(
+                        in_channels=self.setr_embed_dim // 2**i,
+                        out_channels=self.setr_embed_dim // 2 ** (i + 1),
+                        kernel_size=3,
+                        padding=1,
+                    )
                 ),
-                torch.nn.LayerNorm(
-                    # [self.setr_embed_dim, *[p * 2 ** (i + 1) for p in self.patchified_dim]]
-                    [p * 2 ** (i + 1) for p in self.patchified_dim]
+                (
+                    SpecificLayerNorm(dim=1, normalized_shape=self.setr_embed_dim)
+                    if self.setr_version == 1
+                    else SpecificLayerNorm(
+                        dim=1, normalized_shape=self.setr_embed_dim // 2 ** (i + 1)
+                    )
                 ),
+                # torch.nn.LayerNorm(
+                #     # [self.setr_embed_dim, *[p * 2 ** (i + 1) for p in self.patchified_dim]]
+                #     [p * 2 ** (i + 1) for p in self.patchified_dim]
+                # ),
                 torch.nn.ReLU(),
             )
             for i in range(n_upsamples - 2)
         ]
 
         output_module = torch.nn.Sequential(
-            torch.nn.Conv3d(
-                in_channels=self.setr_embed_dim,
-                out_channels=self.setr_embed_dim,
-                kernel_size=3,
-                padding=1,
+            (
+                torch.nn.Conv3d(
+                    in_channels=self.setr_embed_dim,
+                    out_channels=self.setr_embed_dim,
+                    kernel_size=3,
+                    padding=1,
+                )
+                if self.setr_version == 1
+                else torch.nn.Conv3d(
+                    in_channels=self.setr_embed_dim // 2 ** (n_upsamples - 2),
+                    out_channels=self.setr_embed_dim // 2 ** (n_upsamples - 1),
+                    kernel_size=3,
+                    padding=1,
+                )
             ),
-            torch.nn.LayerNorm(
-                [
-                    # self.setr_embed_dim,
-                    *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim],
-                ]
+            (
+                SpecificLayerNorm(dim=1, normalized_shape=self.setr_embed_dim)
+                if self.setr_version == 1
+                else SpecificLayerNorm(
+                    dim=1,
+                    normalized_shape=self.setr_embed_dim // 2 ** (n_upsamples - 1),
+                )
             ),
+            # torch.nn.LayerNorm(
+            #     [
+            #         # self.setr_embed_dim,
+            #         *[p * 2 ** (n_upsamples - 1) for p in self.patchified_dim],
+            #     ]
+            # ),
             torch.nn.ReLU(),
-            torch.nn.Conv3d(
-                in_channels=self.setr_embed_dim,
-                out_channels=self.out_channels,
-                kernel_size=3,
-                padding=1,
+            (
+                torch.nn.Conv3d(
+                    in_channels=self.setr_embed_dim,
+                    out_channels=self.out_channels,
+                    kernel_size=3,
+                    padding=1,
+                )
+                if self.setr_version == 1
+                else torch.nn.Conv3d(
+                    in_channels=self.setr_embed_dim // 2 ** (n_upsamples - 1),
+                    out_channels=self.out_channels,
+                    kernel_size=3,
+                    padding=1,
+                )
             ),
         )
 
@@ -812,6 +858,10 @@ class SETROutputAdapter(nn.Module):
         **kwarks,
     ):
         self.enc_embed_dim = enc_embed_dim
+        self.setr_embed_dim = (
+            self.embed_dim if self.setr_embed_dim is None else self.setr_embed_dim
+        )
+        self._init_decoder()
         self.spatial_output_adapter.init(enc_embed_dim, global_img_size=global_img_size)
 
     def forward(
@@ -824,6 +874,10 @@ class SETROutputAdapter(nn.Module):
         *args,
         **kwargs,
     ):
+        patchified_dim = (
+            self.patchified_dim if patchified_dim is None else patchified_dim
+        )
+
         x = self.spatial_output_adapter._process_tokens(
             encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
         )
@@ -831,13 +885,15 @@ class SETROutputAdapter(nn.Module):
         x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
         if perm_idx is not None:
             x = unshuffle_patches(x, perm_idx, patch_size=1)
-        x = unpatchify(x, self.patchified_dim, patch_size=1)
+        x = unpatchify(x, patchified_dim, patch_size=1)
 
+        # print(f"{x.shape=}")
         for module in self.setr_decoder:
             x = module(x)
             x = torch.functional.F.interpolate(
                 x, scale_factor=2, mode=self.setr_interpolation_mode
             )
+            # print(f"{x.shape=}")
 
         x = patchify(x, self.patch_size)
         if perm_idx is not None:
@@ -1369,7 +1425,7 @@ class UNETROutputAdapter(nn.Module):
                     task_range,
                     perm_idx,
                     patchified_dim=self.patchified_dim,
-                    batch=batch
+                    batch=batch,
                 )
             else:
                 # the first n tokens of encoder_tokens are cls / global tokens. Since we assume that all
