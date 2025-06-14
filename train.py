@@ -42,6 +42,7 @@ def get_downstream_cfg(cfg):
     # print(OmegaConf.to_yaml(pretrain_cfg))
     
     combined_image = pretrain_cfg['datasets']['combined_image']
+    downstream_image_size = cfg['model']['model_params']['img_size'] 
     
     linear = cfg['training'].get('linear', False)
     if linear: 
@@ -51,6 +52,7 @@ def get_downstream_cfg(cfg):
     
     print(f"Generate config '{cfg_name}'")
     print(f"{combined_image=}")
+    print(f"{downstream_image_size=}")
     print(f"{linear=}")
 
     pretrain_input_adapters = pretrain_cfg['model']['model_params']['input_tasks']
@@ -69,6 +71,8 @@ def get_downstream_cfg(cfg):
     cfg['model']['model_params']['output_tasks'] = downstream_output_adapters
     cfg['model']['model_params']['mask_ratio'] = 0.0
     cfg['model']['model_params']['use_dirichlet'] = False
+    cfg['model']['model_params']['img_size'] = downstream_image_size
+    
 
     return cfg
 
