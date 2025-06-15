@@ -143,6 +143,7 @@ class TrainParamsConfig:
     profiler: Optional[str] = None
     freeze_weights: Optional[List[str]] = None 
     tasks: Optional[TaskConfig] = None
+    adversarial_eta: Optional[float] = 0.0
     
 @dataclass
 class TestParamsConfig:

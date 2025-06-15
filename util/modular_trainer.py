@@ -128,6 +128,12 @@ class MAEModularTrainer(ModularTrainer):
             else cfg.datasets.sequences_to_use
         )
         
+        self.adversarial_eta = (
+            cfg.training.adversarial_eta
+            if 'adversarial_eta' in cfg.training 
+            else 0.0
+        )
+        
         # if output_tasks is not just names but names with Tasks or even tasks with 
         # opts, this exteacts the names from the DictConfig
         if any([isinstance(key_value, DictConfig) for key_value in self.output_tasks]) is True:
@@ -284,9 +290,31 @@ class MAEModularTrainer(ModularTrainer):
             loss_vals[task] = loss_val.detach()
         return total_loss, loss_vals
 
+    def _generate_adversarial_batch(self, batch, adversarial_eta): 
+        adversarial_eta = 0.2
+        for task in self.input_tasks: 
+            batch[task].requires_grad = True
+        outputs = self.model(batch, return_as_image=False, return_as_dict=True)
+        loss, _ = self._training_loss(outputs, batch)
+        loss.backward()
+        
+        for task in self.input_tasks: 
+            task_grad = batch[task].grad.detach()
+            batch[task].requires_grad = False
+            task_grad = torch.sign(task_grad) # we want only the sign value
+            task_mask = (batch[task] != -1).float()  # only change foreground
+            adv_perturbation = adversarial_eta * task_grad * task_mask
+            # normalize input
+            adversarial_task = (batch[task] + adv_perturbation) / (1 + adversarial_eta)
+            batch[task] = adversarial_task
+        return batch
+
     # =========================================================================
     # Training
     def training_step(self, batch: dict, batch_idx: int) -> dict:
+        if self.adversarial_eta > 0.0: 
+            batch = self._generate_adversarial_batch(batch, self.adversarial_eta)
+        
         outputs = self.model(
             batch, return_as_image=False, return_as_dict=True
         )  # patch space okay for training

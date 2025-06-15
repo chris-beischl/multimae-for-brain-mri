@@ -276,7 +276,8 @@ def get_batch_pos_embed(batch, pos_embed, pos_embed_type, input_patchified_dim, 
             crop_start_patchified = torch.stack([batch["crop_start"][:,i] // patch_size[i] for i in range(3)],dim=-1).long()
             crop_end_patchified = torch.stack([batch["crop_end"][:,i] // patch_size[i] for i in range(3)],dim=-1).long()
             batch_pos_embed = get_cropped_pos_embed(pos_embed, crop_start_patchified, crop_end_patchified)
-            patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
+            # patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
+            patchified_dim = input_patchified_dim # still will be equal to self.patchified_dim (or has to be)
         else: 
             pos_embed = interpolate_pos_embed(
                 pos_embed, global_grid_size, input_patchified_dim
@@ -286,7 +287,7 @@ def get_batch_pos_embed(batch, pos_embed, pos_embed_type, input_patchified_dim, 
     else:
         pos_embed = pos_embed
         batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
-        patchified_dim = None
+        patchified_dim = input_patchified_dim
     return batch_pos_embed, patchified_dim
     
 

@@ -1417,6 +1417,7 @@ class UNETROutputAdapter(nn.Module):
             )
         )
 
+        patchified_dim = self.patchified_dim if patchified_dim is None else patchified_dim
         z = []
         for i in range(self.depth):
             if self.multimodal:
@@ -1424,19 +1425,19 @@ class UNETROutputAdapter(nn.Module):
                     encoder_tokens[indices[i]],
                     task_range,
                     perm_idx,
-                    patchified_dim=self.patchified_dim,
+                    patchified_dim=patchified_dim,
                     batch=batch,
                 )
             else:
                 # the first n tokens of encoder_tokens are cls / global tokens. Since we assume that all
-                x = encoder_tokens[indices[i]][:, -self.num_patches :, ...]
+                num_patches = patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
+                x = encoder_tokens[indices[i]][:, -num_patches :, ...]
                 x = self.proj_context(x)
-                # print(f"{x.shape}")
                 # print(encoder_tokens[indices[i]].shape)
             x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
             if perm_idx is not None:
                 x = unshuffle_patches(x, perm_idx, patch_size=1)
-            x = unpatchify(x, self.patchified_dim, patch_size=1)
+            x = unpatchify(x, patchified_dim, patch_size=1)
             # print(f"{x.shape}")
             z.append(x)
 
