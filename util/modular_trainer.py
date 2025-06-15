@@ -290,30 +290,59 @@ class MAEModularTrainer(ModularTrainer):
             loss_vals[task] = loss_val.detach()
         return total_loss, loss_vals
 
+    # @torch.enable_grad()
     def _generate_adversarial_batch(self, batch, adversarial_eta): 
-        adversarial_eta = 0.2
+        # adversarial_eta = 0.2
+        # print(f"Setting all task inputs to require_grad=True")
         for task in self.input_tasks: 
-            batch[task].requires_grad = True
+            # batch[task].requires_grad = True
+            batch[task] = batch[task].detach().clone().requires_grad_(True)
+        # print(f"Forward pass")
         outputs = self.model(batch, return_as_image=False, return_as_dict=True)
+        # print(f"Compute loss")
         loss, _ = self._training_loss(outputs, batch)
-        loss.backward()
+        # if torch.is_grad_enabled(): 
+        #     print(f"Backward pass")
+        #     loss.backward()
+        # else: 
+        # self.manual_backward(loss)
         
-        for task in self.input_tasks: 
-            task_grad = batch[task].grad.detach()
+        # print(f"Generate adv. example for each task")
+        for i, task in enumerate(self.input_tasks): 
+            # print(f"{task}: Compute grads")
+            # print(f"{task}: {batch[task].is_leaf=}")
+            # print(f"{task}: {batch[task].requires_grad=}")
+            grad = torch.autograd.grad(loss, batch[task],
+                                        retain_graph=True)[0]
+            torch.cuda.synchronize()
+            # print(f"{task}: detach grad")
+            task_grad = grad.detach()
+            # task_grad = grads[i].detach()
+            # task_grad = batch[task].grad.detach()
+            # print(f"{task}: set requires_grad=False")
             batch[task].requires_grad = False
+            # print(f"{task}: compute gad sign")
             task_grad = torch.sign(task_grad) # we want only the sign value
+            # print(f"{task}: get foreground mask")
             task_mask = (batch[task] != -1).float()  # only change foreground
+            # print(f"{task}: generate adv. perturbation")
             adv_perturbation = adversarial_eta * task_grad * task_mask
             # normalize input
+            # print(f"{task}: apply adv. perturbation and normalize")
             adversarial_task = (batch[task] + adv_perturbation) / (1 + adversarial_eta)
-            batch[task] = adversarial_task
+            # print(f"{task}: set adversarial sample to batch")
+            batch[task] = adversarial_task.detach()
         return batch
 
     # =========================================================================
     # Training
     def training_step(self, batch: dict, batch_idx: int) -> dict:
         if self.adversarial_eta > 0.0: 
-            batch = self._generate_adversarial_batch(batch, self.adversarial_eta)
+            # print(f"Start generating adv. batch")
+            # batch = self._generate_adversarial_batch(batch, self.adversarial_eta)
+            with torch.set_grad_enabled(True): 
+                batch = self._generate_adversarial_batch(batch, self.adversarial_eta)
+            # print(f"Finished generating adv. batch")
         
         outputs = self.model(
             batch, return_as_image=False, return_as_dict=True
