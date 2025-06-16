@@ -194,8 +194,8 @@ def visualize(
             raise ValueError(
                 f"Batch has {batch['images'].shape[1]} images, but input_tasks is {input_tasks}"
             )
-    select_uses_images = 'images' in pred['selected_patches'].keys()
-    pred_uses_images = 'images' in pred['reconstructed_patches'].keys()
+    select_uses_images = ('images' in pred['selected_patches'].keys()) if pred is not None else False 
+    pred_uses_images = ('images' in pred['reconstructed_patches'].keys()) if pred is not None else False 
     # if has_pred and 'images' in pred['selected_patches'].keys(): 
     #     pred_uses_images = True
     #     if output_tasks is None or len(output_tasks) != pred['selected_patches']['images'].shape[-4]:
@@ -283,10 +283,10 @@ def visualize(
             if has_batch:
                 # if only one image is provided per task, axis cannot be 
                 # accessed by 2d index. 
-                if n_images_per_task > 1:
-                    ax = axs[i, 0] if mode == "vertical" else axs[0, i]
-                else:
-                    ax = axs[i]
+                ax = axs[i, 0] if mode == "vertical" else axs[0, i]
+                # if n_images_per_task > 1:
+                # else:
+                #     ax = axs[i]
                 
                 # load image
                 if task == seg_key: 

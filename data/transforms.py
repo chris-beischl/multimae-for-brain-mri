@@ -523,3 +523,25 @@ class RandCropByPosNegLabeld(RandCropByPosNegLabeld):
                 # ret[i]['pos_neg_center'] = im.meta['crop_center']
         return ret
         
+class ZeroOutChanneld(MapTransform):
+    def __init__(self, keys, allow_missing_keys: bool = False, channel_idx: Union[List, int]=0, value: Union[int, float] = 0):
+        super().__init__(keys)
+        self.allow_missing_keys = allow_missing_keys
+        self.channel_idx = [channel_idx] if isinstance(channel_idx, int) else channel_idx
+        self.value = value
+
+    def __call__(self, data):
+        d = dict(data)
+        for key in self.keys:
+            if key not in d: 
+                if allow_missing_keys_mode: 
+                    continue
+                else: 
+                    raise KeyError(f"Specified key '{key}' not found in data.") 
+            img = d[key]
+            if img.shape[0] <= max(self.channel_idx):
+                raise ValueError(f"Channel index {self.channel_idx} out of bounds for image with shape {img.shape}")
+            for channel_idx in self.channel_idx: 
+                img[channel_idx] = self.value
+            d[key] = img
+        return d

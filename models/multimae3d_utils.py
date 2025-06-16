@@ -8,13 +8,14 @@ import torch
 import torch.nn as nn
 from torch.distributions import Dirichlet
 from timm.layers.helpers import to_3tuple
+from omegaconf.dictconfig import DictConfig
 from einops import rearrange
 from timm.models.vision_transformer import Mlp, LayerScale, DropPath, Block
 import random
 
 
 def generate_dirichlet_masked(num_input_tasks: int, alpha, mask_ratio): 
-    assert mask_ratio >= (1 - 1/ num_input_tasks), "selected ratio * num_input_tasks > 1 -> Could oversample single distribution"
+    assert mask_ratio >= (1 - 1/ num_input_tasks), f"mask_ratio ({mask_ratio}) < selected ratio * num_input_tasks ({1 - 1/num_input_tasks}) -> Could oversample single distribution"
     dirichlet = Dirichlet(torch.tensor([float(alpha)] * num_input_tasks))
     selected_ratio = 1 - mask_ratio
     total_selected = selected_ratio * num_input_tasks
@@ -109,6 +110,166 @@ def unshuffle_patches(
             patches[task] = task_patches[torch.arange(batch_size)[:, None], unshuffled_idx, ...]
     return patches
 
+
+def mask_from_seg(batch, tasks, patch_size, mask_ratio = None): 
+    # get all patches where segmentation is > 0
+    seg = patchify(batch['seg'], patch_size=patch_size)
+    seg_mask = torch.any(seg, dim=[2, 3, 4, 5,]).cpu()
+
+    batch_size = seg_mask.shape[0]
+    num_tokens = seg_mask.shape[1]
+
+    selected_idx = []
+    masked_idx = []
+    
+    # get indicies of patches with segmentation on them (masked_idx)
+    # and without (selected_idx)
+    for i in range(batch_size): 
+        perm = torch.arange(num_tokens)
+        selected_idx.append(perm[~seg_mask[i]])
+        masked_idx.append(perm[seg_mask[i]])
+
+    # to stack tensors, number of masked_patches must be equal for 
+    # all samples in batch. 
+    # To ensure that the entire tumore is masked, sample more patches 
+    # then necessary for some samples in batch
+    max_num_masked_patches = max([m.shape[0] for m in masked_idx])
+    if mask_ratio is not None: 
+        max_num_masked_patches = max(max_num_masked_patches, int(num_tokens * mask_ratio))
+        
+    for i in range(batch_size): 
+        delta_masked = max_num_masked_patches - masked_idx[i].shape[0]
+        if delta_masked == 0: 
+            continue
+        num_selected = selected_idx[i].shape[0]
+        perm = torch.randperm(num_selected)
+        selected = selected_idx[i][perm]
+        new_masked = selected[-delta_masked: ] 
+        selected = selected[:-delta_masked]
+        selected_idx[i] = selected
+        masked_idx[i] = torch.concat([new_masked, masked_idx[i]])
+        
+    selected_idx = torch.concat([x[None, :] for x in selected_idx], dim=0)
+    masked_idx = torch.concat([x[None, :] for x in masked_idx], dim=0) 
+    perm_idx = torch.concat([selected_idx, masked_idx], dim=1)
+
+    perm_indices = {}
+    selected_patches = {}
+    masked_patches = {}
+
+    # segmentation is completely unmasked
+    for task in tasks: 
+        if task == 'seg': 
+            seg_perm_idx = torch.arange(num_tokens)[None, :].repeat(batch_size, 1)      
+            selected_patches[task] = seg[:, :num_tokens]
+            masked_patches[task] = seg[:, num_tokens:]
+            perm_indices[task] = seg_perm_idx
+        else: 
+            patches = patchify(batch[task], patch_size)
+            shuffled_patches, _ = shuffle_patches(patches, patch_size=patch_size, permutations=perm_idx)
+            selected_shuffled_patches = shuffled_patches[:, :-max_num_masked_patches]
+            masked_shuffled_patches = shuffled_patches[:, -max_num_masked_patches:]
+            perm_indices[task] = perm_idx
+            selected_patches[task] = selected_shuffled_patches
+            masked_patches[task] = masked_shuffled_patches
+    
+    return selected_patches, masked_patches, perm_indices
+
+def mask_data(
+    batch,
+    tasks: List[str],
+    mask_ratio: Union[float, Dict[str, float]],
+    mode: Literal["uniform", "dirichlet", "seg"],
+    patch_size: Union[int, Tuple[int]],
+    leave_one_out: bool = False,
+    dirichlet_alpha: float = 1.0,
+    permutations: Dict[str, torch.Tensor] = None,
+):
+
+    patch_size = to_3tuple(patch_size)
+
+    if mode == "seg": 
+        return mask_from_seg(batch, tasks, patch_size, mask_ratio=mask_ratio)
+    
+    mask_ratio = get_mask_ratio(tasks, mask_ratio, mode, leave_one_out, dirichlet_alpha)
+
+    # patchifly input: 
+    perm_indices = {}
+    selected_patches = {}
+    masked_patches = {}
+    for task in tasks: 
+        patches = patchify(batch[task], patch_size)
+        num_patches = patches.shape[1]
+
+        # permutate patches for masking
+        # if permutations is not None, a specified permutation is applied
+        if permutations is not None:
+            patches_shuffled, perm_idx = shuffle_patches(
+                patches, patch_size, permutations[task]
+            )
+        else:
+            patches_shuffled, perm_idx = shuffle_patches(patches, patch_size)
+        perm_indices[task] = perm_idx
+         
+        # Compute how many patches of this modality need to be selected
+        num_selected_patches = int((1 - mask_ratio[task]) * num_patches)
+        
+        # Use the first num_selected_patches of the shuffled patches for selection
+        selected_shuffled_patches = patches_shuffled[:, :num_selected_patches]
+        selected_patches[task] = selected_shuffled_patches
+
+        # The remaining patches are masked
+        masked_shuffled_patches = patches_shuffled[:, num_selected_patches:]
+        masked_patches[task] = masked_shuffled_patches
+        
+    return selected_patches, masked_patches, perm_indices
+        
+    
+def get_mask_ratio(
+    tasks: List[str],
+    mask_ratio: Union[float, Dict[str, float]],
+    mode: Literal["uniform", "dirichlet", "seg"],
+    leave_one_out: bool = False,
+    dirichlet_alpha: float = 1.0,
+):
+    # if mask_ratio is a dictionary, it's values will be used directly
+    if isinstance(mask_ratio, dict) or isinstance(mask_ratio, DictConfig):
+        return mask_ratio
+
+    # if leave-one-out is active, masking ratio of the remaining tasks
+    # must be adjusted to keep overall masking ratio the same
+    n_tasks = len(tasks)
+    if leave_one_out:
+        mask_ratio = (mask_ratio * n_tasks - 1.0) / (n_tasks - 1)
+        leave_one_out_task = sample_random_key(tasks)
+    else:
+        leave_one_out_task = None
+
+    # Uniform masking:
+    # each task is masked with the same ratio (except for leave_one_out if specified)
+    if mode == "uniform":
+        return {
+            task: mask_ratio if task != leave_one_out_task else 1.0 for task in tasks
+        }
+    # Dirichlet masking:
+    # this masking only works if mask_ratio >= 1.0 - 1.0 / len(selected_keys)
+    # otherwise dirichlet could oversample one task. 
+    elif mode == "dirichlet":
+        selected_keys = [task for task in tasks if task != leave_one_out_task]
+        mask_ratio += 0.0001
+        dirichlet_mask_ratio = generate_dirichlet_masked(
+            num_input_tasks=n_tasks - (1 if leave_one_out else 0),
+            alpha=dirichlet_alpha,
+            mask_ratio=mask_ratio,
+        )
+        mask_ratio = {
+            k: dirichlet_mask_ratio[i].item() for i, k in enumerate(selected_keys)
+        }
+        if leave_one_out_task:
+            mask_ratio[leave_one_out_task] = 1.0
+        return mask_ratio
+    else:
+        raise NotImplementedError
 
 # Function taken from Johannes Brandt Code
 def build_3d_sincos_position_embedding(grid_size, embed_dim, temperature=10000.0):

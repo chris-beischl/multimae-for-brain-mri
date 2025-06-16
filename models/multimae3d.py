@@ -27,6 +27,7 @@ from models.multimae3d_utils import (
     sample_random_key,
     build_position_embedding,
     get_batch_pos_embed,
+    mask_data,
 )
 from util.setup_functions import resolve_listconfig_of_dicts
 from models.multimae3d_adapters import (
@@ -61,6 +62,7 @@ class MultiMAE3D(torch.nn.Module):
         num_heads: int = 12,
         depth: int = 12,
         use_dirichlet: bool = False,
+        use_seg_masking: bool = False,
         leave_one_out: bool = False,
         dirichlet_alpha: float = 1.0,
         mlp_ratio: float = 4.0,
@@ -71,7 +73,7 @@ class MultiMAE3D(torch.nn.Module):
         norm_layer: nn.Module = partial(nn.LayerNorm, eps=1e-6),  # as MultiMAE
         num_drloc_pairs: int = 0,
         token_aggregation: str = None,
-        eval_masking: bool = True, 
+        eval_masking: bool = True,
         # return_as_image: bool = False,
         *args,
         **kwargs,
@@ -97,6 +99,7 @@ class MultiMAE3D(torch.nn.Module):
         self.embed_dim = embed_dim
         self.num_heads = num_heads
         self.depth = depth
+        self.use_seg_masking = use_seg_masking
         self.use_dirichlet = use_dirichlet
         self.dirichlet_alpha = dirichlet_alpha
         self.leave_one_out = leave_one_out
@@ -263,6 +266,7 @@ class MultiMAE3D(torch.nn.Module):
         return_as_dict: bool = False,
         only_encode: bool = False,
         token_aggregation: str = None,
+        use_seg_masking: bool = None,
     ):
         # 1. Patchify input for each task
         # 2. Mask patches for each task (store perm and mask for each task)
@@ -288,13 +292,19 @@ class MultiMAE3D(torch.nn.Module):
         input_img_size = None
         input_patchified_dim = None
         # Tokenize input for each task
-        
-        if not(self.training) and not(self.eval_masking): 
+
+        if not (self.training) and not (self.eval_masking):
             use_dirichlet = False if use_dirichlet is None else use_dirichlet
             leave_one_out = False if leave_one_out is None else leave_one_out
             mask_ratio = 0.0 if mask_ratio is None else mask_ratio
-        
+
+        use_seg_masking = (
+            self.use_seg_masking if use_seg_masking is None else use_seg_masking
+        )
         use_dirichlet = self.use_dirichlet if use_dirichlet is None else use_dirichlet
+        dirichlet_alpha = (
+                self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
+            )
         leave_one_out = self.leave_one_out if leave_one_out is None else leave_one_out
         token_aggregation = (
             self.token_aggregation if token_aggregation is None else token_aggregation
@@ -304,74 +314,98 @@ class MultiMAE3D(torch.nn.Module):
         else:
             mask_ratio = self.mask_ratio if mask_ratio is None else mask_ratio
 
-        if leave_one_out:
-            loo_key = sample_random_key(self.input_adapters)
-            selected_keys = [
-                key for key in self.input_adapters.keys() if not key == loo_key
-            ]
-            # if isinstance(mask_ratio, float):
-            #     mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
-            # mask_ratio[loo_key] = 1.0
+        if use_seg_masking:
+            mask_mode = "seg"
+        elif use_dirichlet:
+            mask_mode = "dirichlet"
         else:
-            selected_keys = list(self.input_adapters.keys())
+            mask_mode = "uniform"
+        input_tasks = [task for task in self.input_adapters]
+        selected_patches, masked_patches, perm_indices = mask_data(
+            batch=x,
+            tasks=input_tasks,
+            mask_ratio=mask_ratio, 
+            mode=mask_mode,
+            patch_size=self.patch_size,
+            leave_one_out=leave_one_out,
+            dirichlet_alpha=dirichlet_alpha,
+            permutations=permutations,
+        )
 
-        # this could be prettier, but for now I leve it at that
-        if use_dirichlet:
-            if isinstance(mask_ratio, dict):
-                raise NotImplementedError
-            dirichlet_alpha = (
-                self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
-            )
-            # dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
-            dirichlet_mask_ratio = generate_dirichlet_masked(
-                len(selected_keys), dirichlet_alpha, mask_ratio
-            )
-            mask_ratio = {
-                k: dirichlet_mask_ratio[i] for i, k in enumerate(selected_keys)
-            }
+        # if leave_one_out:
+        #     loo_key = sample_random_key(self.input_adapters)
+        #     selected_keys = [
+        #         key for key in self.input_adapters.keys() if not key == loo_key
+        #     ]
+        #     # if isinstance(mask_ratio, float):
+        #     #     mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
+        #     # mask_ratio[loo_key] = 1.0
+        # else:
+        #     selected_keys = list(self.input_adapters.keys())
 
-        if leave_one_out:
-            if isinstance(mask_ratio, float):
-                mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
-            mask_ratio[loo_key] = 1.0
+        # # this could be prettier, but for now I leve it at that
+        # if use_dirichlet:
+        #     if isinstance(mask_ratio, dict):
+        #         raise NotImplementedError
+        #     dirichlet_alpha = (
+        #         self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
+        #     )
+        #     # dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
+        #     dirichlet_mask_ratio = generate_dirichlet_masked(
+        #         len(selected_keys), dirichlet_alpha, mask_ratio
+        #     )
+        #     mask_ratio = {
+        #         k: dirichlet_mask_ratio[i] for i, k in enumerate(selected_keys)
+        #     }
+
+        # if leave_one_out:
+        #     if isinstance(mask_ratio, float):
+        #         mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
+        #     mask_ratio[loo_key] = 1.0
 
         for task in self.input_adapters:
 
-            # Patchify task
-            patches = patchify(x[task], self.patch_size)
-            # Shuffle patches for masking
-            if permutations is not None:
-                patches_shuffled, perm_idx = shuffle_patches(
-                    patches, self.patch_size, permutations[task]
-                )
-            else:
-                patches_shuffled, perm_idx = shuffle_patches(patches, self.patch_size)
+            # # Patchify task
+            # patches = patchify(x[task], self.patch_size)
+            # # Shuffle patches for masking
+            # if permutations is not None:
+            #     patches_shuffled, perm_idx = shuffle_patches(
+            #         patches, self.patch_size, permutations[task]
+            #     )
+            # else:
+            #     patches_shuffled, perm_idx = shuffle_patches(patches, self.patch_size)
 
-            perm_indices[task] = perm_idx
+            # perm_indices[task] = perm_idx
 
-            # Compute number of selected (kept) patches
-            batch_size = patches.shape[0]
-            num_patches = patches.shape[1]
+            # # Compute number of selected (kept) patches
+            # batch_size = patches.shape[0]
+            # num_patches = patches.shape[1]
 
-            if mask_ratio is None:
-                mr = self.mask_ratio.get(task, mask_ratio)
-                num_selected_patches = int((1 - mr) * num_patches)
-            else:
-                if isinstance(mask_ratio, float):
-                    num_selected_patches = int((1 - mask_ratio) * num_patches)
-                elif isinstance(mask_ratio, dict) or isinstance(mask_ratio, DictConfig):
-                    num_selected_patches = int((1 - mask_ratio[task]) * num_patches)
-                else:
-                    print(f"mask_ratio type: {type(mask_ratio)}")
-                    raise NotImplementedError
+            # if mask_ratio is None:
+            #     mr = self.mask_ratio.get(task, mask_ratio)
+            #     num_selected_patches = int((1 - mr) * num_patches)
+            # else:
+            #     if isinstance(mask_ratio, float):
+            #         num_selected_patches = int((1 - mask_ratio) * num_patches)
+            #     elif isinstance(mask_ratio, dict) or isinstance(mask_ratio, DictConfig):
+            #         num_selected_patches = int((1 - mask_ratio[task]) * num_patches)
+            #     else:
+            #         print(f"mask_ratio type: {type(mask_ratio)}")
+            #         raise NotImplementedError
 
-            # Use the first num_selected_patches of the shuffled patches for selection
-            selected_shuffled_patches = patches_shuffled[:, :num_selected_patches]
-            selected_patches[task] = selected_shuffled_patches
+            # # Use the first num_selected_patches of the shuffled patches for selection
+            # selected_shuffled_patches = patches_shuffled[:, :num_selected_patches]
+            # selected_patches[task] = selected_shuffled_patches
 
-            # The remaining patches are masked
-            masked_shuffled_patches = patches_shuffled[:, num_selected_patches:]
-            masked_patches[task] = masked_shuffled_patches
+            # # The remaining patches are masked
+            # masked_shuffled_patches = patches_shuffled[:, num_selected_patches:]
+            # masked_patches[task] = masked_shuffled_patches
+
+            selected_shuffled_patches = selected_patches[task]
+            num_selected_patches = selected_shuffled_patches.shape[1]
+            # masked_shuffled_patches = masked_patches[task]
+            perm_idx = perm_indices[task]
+            batch_size = selected_shuffled_patches.shape[0]
 
             # Tokenize selected patches
             if self.input_adapters[task] is None:
@@ -393,38 +427,14 @@ class MultiMAE3D(torch.nn.Module):
                 input_patchified_dim=input_patchified_dim,
                 global_grid_size=self.global_grid_size,
                 patch_size=self.patch_size,
-                batch_size=batch_size, 
+                batch_size=batch_size,
             )
 
-            # if input_patchified_dim != self.global_grid_size:
-            #     if self.pos_embed_type == "global_sincos": # global_grid is larger than self.patchified_dim
-            #         crop_start_patchified = torch.stack([x["crop_start"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
-            #         crop_end_patchified = torch.stack([x["crop_end"][:,i] // self.patch_size[i] for i in range(3)],dim=-1).long()
-            #         batch_pos_embed = get_cropped_pos_embed(self.pos_embed, crop_start_patchified, crop_end_patchified)
-            #         patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
-            #     else:
-            #         pos_embed = interpolate_pos_embed(
-            #             self.pos_embed, self.global_grid_size, input_patchified_dim
-            #         )
-            #         batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
-            #         patchified_dim = input_patchified_dim
-            # else:
-            #     pos_embed = self.pos_embed
-            #     batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
-            #     patchified_dim = None
-
-            # repeat pos_emb for each batch element
-
-            # Shuffle positional embeddings in the same way as patches and only
-            # select the first num_selected_patches
-            # print(f"{task}: {batch_pos_embed.shape=}")
-
-            
             batch_pos_embed = batch_pos_embed[
                 torch.arange(batch_size)[:, None], perm_idx, ...
             ]
             selected_pos_embed[task] = batch_pos_embed[:, :num_selected_patches]
-            masked_batch_pos_embed = batch_pos_embed[:, num_selected_patches:]
+            # masked_batch_pos_embed = batch_pos_embed[:, num_selected_patches:]
 
             tokens[task] = tokens[task] + selected_pos_embed[task]
 
@@ -584,6 +594,7 @@ def create_multimae(
     pos_embed_type: str = "sincos",
     depth: int = 12,
     num_heads: int = 12,
+    use_seg_masking: bool = False, 
     use_dirichlet: bool = False,
     dirichlet_alpha: float = 1.0,
     leave_one_out: bool = False,
@@ -632,6 +643,7 @@ def create_multimae(
         num_global_tokens=num_global_tokens,
         pos_embed_type=encoder_pos_embed_type,
         num_drloc_pairs=num_drloc_pairs,
+        use_seg_masking=use_seg_masking, 
         use_dirichlet=use_dirichlet,
         dirichlet_alpha=dirichlet_alpha,
         leave_one_out=leave_one_out,
@@ -701,8 +713,8 @@ def instantiate_output_adapters(
     num_classes: Optional[str] = None,
     unetr_use_input: bool = False,
     setr_interpolation_mode: str = "nearest",
-    setr_embed_dim: int = None, 
-    setr_version: int = 1, 
+    setr_embed_dim: int = None,
+    setr_version: int = 1,
     multimodal: bool = True,
     unetr_version: int = 1,
     **kwargs,
@@ -729,8 +741,8 @@ def instantiate_output_adapters(
         "segmenter_patch_div": segmenter_patch_div,
         "unetr_use_input": unetr_use_input,
         "setr_interpolation_mode": setr_interpolation_mode,
-        "setr_embed_dim": setr_embed_dim, 
-        "setr_version": setr_version, 
+        "setr_embed_dim": setr_embed_dim,
+        "setr_version": setr_version,
         "multimodal": multimodal,
         "unetr_version": unetr_version,
         "num_classes": num_classes,

@@ -36,6 +36,7 @@ class TaskModule(pl.LightningModule):
         self.model = model
         self.has_visualization = True
         self.log_metrics_at_epoch_end = False
+        self.test_stage = cfg.testing.get('test_stage', False)
         
         self._get_loss()
         self._get_metrics()
@@ -187,11 +188,12 @@ class MultiMAESegmentationModule(TaskModule):
         super().__init__(cfg, task, loss_cfg, model)
 
     def _get_metrics(self):
+        average = 'none' if self.test_stage else 'macro'
         self.metrics = torch.nn.ModuleDict(
             {
                 "dice": DiceScore(
                     num_classes=self.num_seg_classes,
-                    average="macro",
+                    average=average,
                     input_format='one-hot' if self.multilabel else 'index'
                 ), 
                 "mIoU": MeanIoU(
@@ -200,7 +202,7 @@ class MultiMAESegmentationModule(TaskModule):
                 ), 
                 "dice-no-bg": DiceScore(
                     num_classes=self.num_seg_classes,
-                    average="macro",
+                    average=average,
                     input_format='one-hot' if self.multilabel else 'index', 
                     include_background=False, 
                 ), 
@@ -231,7 +233,8 @@ class MultiMAESegmentationModule(TaskModule):
         # else it is a prediction task
         
         # check if patches are already reconstructed to the original image size
-        if reconstructed.shape[-3: ] == self.model.img_size:
+        if reconstructed.shape[-3: ] == batch[task].shape[-3: ]:
+        # if reconstructed.shape[-3: ] == self.model.img_size:
             target = batch[task]
             return self.loss(reconstructed, target)
         
@@ -284,7 +287,13 @@ class MultiMAESegmentationModule(TaskModule):
         for name, metric in self.metrics.items():
             if target.device != metric.device:
                 metric = metric.to(target.device)
-            metric_results[name] = metric(pred, target)
+            metric_result = metric(pred, target)
+            if metric_result.dim() == 0: 
+                metric_results[name] = metric_result
+            else: 
+                for i in range(metric_result.shape[0]): 
+                    metric_results[f"{name}-{i}"] = metric_result[i]
+
         return metric_results
 
     def visualize(self, batch, input, output, random_idx, axs):

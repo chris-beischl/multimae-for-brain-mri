@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import argparse
 from typing import Union
+from itertools import combinations
 
 import torch
 from pytorch_lightning.trainer import Trainer
@@ -56,7 +57,38 @@ def get_absolute_path(dest: Union[str, Path] = None, src: Union[str, Path] = Non
     rel_path = os.path.relpath(dest, src)
     return Path(rel_path)
     
-def test(base, exclude, test_path, checkpoint_name, sliding_window): 
+def get_test_loader(cfg, data_cfg=None, batch_size=None, mask_tasks=None): 
+    if data_cfg is None:
+        data_cfg = cfg
+    else:
+        with hydra.initialize(version_base=None, config_path='config'):
+            data_cfg = hydra.compose(config_name=data_cfg)
+    
+    # ensure data has the same shape
+    data_cfg.datasets.combined_image = cfg.datasets.combined_image
+    data_cfg.loader.num_workers = n_workers
+    if batch_size is not None: 
+        data_cfg.loader.batch_size.test = batch_size
+    
+    print(data_cfg.shape_transforms)
+    
+    if mask_tasks is not None and mask_tasks != [None]: 
+        data_cfg['shape_transforms']['ZeroOutChanneld']['keys'] = 'images'
+        print(cfg.datasets.sequences_to_use)
+        tasks = list(cfg.datasets.sequences_to_use) 
+        channel_idx = [tasks.index(task) for task in mask_tasks] 
+        print(channel_idx)
+        data_cfg['shape_transforms']['ZeroOutChanneld']['channel_idx'] = channel_idx
+    
+    # load test_data
+    train_val_data, test_data, train_transforms, test_transforms = get_datasets(data_cfg)
+    _, _, test_loader = get_dataloaders(
+        data_cfg, train_val_data, test_data, train_transforms, test_transforms
+    )
+    
+    return test_loader
+    
+def test(base, exclude, test_path, checkpoint_name, sliding_window, test_loader): 
     base.set_test_type(exclude=exclude, checkpoint_name=checkpoint_name)
     
     trainer = Trainer(**trainer_opts)
@@ -76,7 +108,7 @@ if __name__ == "__main__":
     parser.add_argument('--checkpoint', '-c', type=str, help='Name of checkpoint file', default='best_model.ckpt')
     parser.add_argument('--data-cfg', '-d', type=str, required=False, help='Name of data config', default=None)
     parser.add_argument('--batchsize', '-b', type=int, required=False, help='Batchsize', default=None)
-    parser.add_argument('--exclude', '-e', type=str, action='append', required=False, help='Which modality to exclude. ALL will exclude all once and once None.', default=[None])
+    parser.add_argument('--exclude', '-e', type=str, action='append', required=False, help='Which modality to exclude. ALL will exclude all once and once None.', default=[])
     parser.add_argument('--exclude-type', '-t', type=str, required=False, help='Can be single or multi. Single runs each exclude task seprrately, multi does all of them at once.', default='single')
     parser.add_argument('--gpus', '-g', type=int, required=False, help='Number of GPUs to be used.', default=1)
     # parser.add_argument('--sliding-window', '-s', type=bool, required=False, help='Activate sliding window evaluation.', default=False)
@@ -89,6 +121,8 @@ if __name__ == "__main__":
     data_cfg = args.data_cfg
     batch_size = args.batchsize
     exclude = args.exclude
+    if exclude == []: 
+        exclude.append([None])
     exclude_type = args.exclude_type
     n_gpus = args.gpus
     sliding_window = args.sliding_window
@@ -134,7 +168,6 @@ if __name__ == "__main__":
     cfg.model.model_params.mask_ratio = 0.0 
     cfg.model.model_params.use_dirichlet = False
     
-    
     if sliding_window: 
         with open_dict(cfg): 
             cfg['transforms']['sliding_window'] = DictConfig({
@@ -148,30 +181,41 @@ if __name__ == "__main__":
                 'device': 'cuda'
             })
     
-    if data_cfg is None:
-        data_cfg = cfg
-    else:
-        with hydra.initialize(version_base=None, config_path='config'):
-            data_cfg = hydra.compose(config_name=data_cfg)
+    # if data_cfg is None:
+    #     data_cfg = cfg
+    # else:
+    #     with hydra.initialize(version_base=None, config_path='config'):
+    #         data_cfg = hydra.compose(config_name=data_cfg)
     
-    # ensure data has the same shape
-    data_cfg.datasets.combined_image = cfg.datasets.combined_image
-    data_cfg.loader.num_workers = n_workers
-    if batch_size is not None: 
-        data_cfg.loader.batch_size.test = batch_size
+    # # ensure data has the same shape
+    # data_cfg.datasets.combined_image = cfg.datasets.combined_image
+    # data_cfg.loader.num_workers = n_workers
+    # if batch_size is not None: 
+    #     data_cfg.loader.batch_size.test = batch_size
 
 
-    # load test_data
-    train_val_data, test_data, train_transforms, test_transforms = get_datasets(data_cfg)
-    _, _, test_loader = get_dataloaders(
-        data_cfg, train_val_data, test_data, train_transforms, test_transforms
-    )
+    # # load test_data
+    # train_val_data, test_data, train_transforms, test_transforms = get_datasets(data_cfg)
+    # _, _, test_loader = get_dataloaders(
+    #     data_cfg, train_val_data, test_data, train_transforms, test_transforms
+    # )
+    
+    with open_dict(cfg): 
+        cfg['testing']['test_stage'] = True
+     
+    print(f"{cfg.testing}")
     
     base = init_trainer(cfg)
      
     if exclude == ['ALL']: 
         exclude = base.input_tasks + [None]
         print(f"Exclude ALL: set exclude to: {exclude}")
+    if exclude == ['ALL_COMB']: 
+        exclude_type = 'All_COMB'
+        a = base.input_tasks
+        res = [list(combinations(a, r)) for r in range(1, len(a))]  
+        res = [list(sublist) for g in res for sublist in g]
+        exclude = res + [[None]]
     
     trainer_opts = {
         "accelerator": "gpu" if cfg.general.gpus else "cpu",
@@ -185,11 +229,19 @@ if __name__ == "__main__":
     
     base.load_model_checkpoints(checkpoint_file)
     
-    if exclude_type == 'single': 
+    if exclude_type == 'All_COMB': 
+        print(f"eclude all combinations: {exclude}")
+        for mask_tasks in exclude:
+            print(f"{f' exclude {mask_tasks} ':=^80}")
+            test_loader = get_test_loader(cfg, data_cfg, batch_size, mask_tasks=mask_tasks)
+            test(base, exclude=mask_tasks, test_path=test_path, checkpoint_name=checkpoint, sliding_window=sliding_window, test_loader=test_loader)
+    elif exclude_type == 'single': 
         for task in exclude: 
             print(f"{f' exclude {task} ':=^80}")
-            test(base, exclude=[task], test_path=test_path, checkpoint_name=checkpoint, sliding_window=sliding_window)
+            test_loader = get_test_loader(cfg, data_cfg, batch_size, mask_tasks=[task])
+            test(base, exclude=[task], test_path=test_path, checkpoint_name=checkpoint, sliding_window=sliding_window, test_loader=test_loader)
     elif exclude_type == 'multi': 
-        test(base, exclude=exclude, test_path=test_path, checkpoint_name=checkpoint, sliding_window=sliding_window)
+        test_loader = get_test_loader(cfg, data_cfg, batch_size, mask_tasks=exclude_type)
+        test(base, exclude=exclude, test_path=test_path, checkpoint_name=checkpoint, sliding_window=sliding_window, test_loader=test_loader)
     else:
         raise NotImplementedError
