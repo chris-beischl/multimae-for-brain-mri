@@ -1,0 +1,24 @@
+defaults:
+  - model: ViT-B
+  - framework_downstream_segmentation-multilabel
+  # - cluster
+  # - linear
+  - base_config
+  - _self_
+
+name: UNETR-no-input_segmentation
+
+datasets: 
+  combined_image: True
+
+model:
+  model_params: 
+    img_size: [128, 128, 128]
+    drop_path_rate: 0.1
+    output_tasks:
+      - seg:
+        - type: UNETROutputAdapter
+        - out_channels: 3
+        - multimodal: False
+        - unetr_use_input: False
+        - unetr_version: 2 
