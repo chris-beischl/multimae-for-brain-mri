@@ -501,6 +501,13 @@ class MultiMAE3D(torch.nn.Module):
             # num_masked_tokens = masked_patches[task].shape[1]
             task_range = task_ranges[task] if task in task_ranges else None
             perm_index = perm_indices[task] if task in perm_indices else None
+            if hasattr(output_adapter, 'unetr_use_input'):  
+                if len(self.input_adapters) == 1: 
+                    perm_index = perm_indices[list(self.input_adapters.keys())[0]] if perm_index is None else perm_index
+                else: 
+                    perm_index = perm_indices if perm_index is None else perm_index
+                    task_range = task_ranges if task_range is None else task_range
+            
             output_patches = output_adapter(
                 encoder_tokens,
                 task_range,
@@ -522,7 +529,7 @@ class MultiMAE3D(torch.nn.Module):
             if (
                 return_as_image and output_adapter.visualizable
             ):  # only for testing, needs full size
-                if perm_index is not None:
+                if perm_index is not None and isinstance(perm_index, torch.Tensor):
                     # print(f"has perm_idx")
                     output_patches = unshuffle_patches(output_patches, perm_index)
                 # output_patches = unpatchify(output_patches, self.img_size, self.patch_size)
@@ -598,6 +605,7 @@ def create_multimae(
     use_dirichlet: bool = False,
     dirichlet_alpha: float = 1.0,
     leave_one_out: bool = False,
+    global_img_size: List[int] = [240, 240, 160], 
     # input_has_learnable_embed: bool = False,
     # decoder_depth: int = 3,
     # decoder_num_heads: int = 12,
@@ -647,6 +655,7 @@ def create_multimae(
         use_dirichlet=use_dirichlet,
         dirichlet_alpha=dirichlet_alpha,
         leave_one_out=leave_one_out,
+        global_img_size=global_img_size, 
         # return_as_image=return_as_image
     )
 

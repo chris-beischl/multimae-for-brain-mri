@@ -72,7 +72,7 @@ def get_test_loader(cfg, data_cfg=None, batch_size=None, mask_tasks=None):
     
     print(data_cfg.shape_transforms)
     
-    if mask_tasks is not None and mask_tasks != [None]: 
+    if mask_tasks is not None and mask_tasks != [None] and mask_tasks != [[None]]: 
         data_cfg['shape_transforms']['ZeroOutChanneld']['keys'] = 'images'
         print(cfg.datasets.sequences_to_use)
         tasks = list(cfg.datasets.sequences_to_use) 
@@ -122,7 +122,7 @@ if __name__ == "__main__":
     batch_size = args.batchsize
     exclude = args.exclude
     if exclude == []: 
-        exclude.append([None])
+        exclude.append(None)
     exclude_type = args.exclude_type
     n_gpus = args.gpus
     sliding_window = args.sliding_window

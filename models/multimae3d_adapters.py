@@ -193,21 +193,6 @@ class SpatialOutputAdapter(nn.Module):
             patch_size=self.patch_size,
             global_img_size=self.global_img_size,
         )
-        # if self.pos_embed_type == "perceptron":
-        #     self.pos_embed = build_perceptron_position_embedding(
-        #         num_patches=self.patchified_dim[0]
-        #         * self.patchified_dim[1]
-        #         * self.patchified_dim[2],
-        #         embed_dim=self.embed_dim,
-        #     )
-        # elif self.pos_embed_type == "sincos":
-        #     self.pos_embed = build_3d_sincos_position_embedding(
-        #         grid_size=self.patchified_dim, embed_dim=self.embed_dim
-        #     )
-        # else:
-        #     raise NotImplementedError(
-        #         f"pos_embed_type {self.pos_embed_type} not implemented"
-        #     )
 
     def init_transformer(self):
         if self.use_x_attn_block:
@@ -354,21 +339,6 @@ class SpatialOutputAdapter(nn.Module):
             batch_size=batch_size,
         )
 
-        # pos_embed = (
-        #     self.pos_embed
-        #     if patchified_dim is None
-        #     else interpolate_pos_embed(
-        #         self.pos_embed, self.patchified_dim, patchified_dim
-        #     )
-        # )
-        # batch_pos_embed = pos_embed.repeat(batch_size, 1, 1)
-
-        # shuffle positional embeddings in the same way as patches
-        # only necessary (and possible) if there are selected tokens
-        # if num_selected_tokens > 0:
-        #     batch_pos_embed = batch_pos_embed[
-        #         torch.arange(batch_size)[:, None], perm_idx, ...
-        #     ]
         if perm_idx is not None:
             batch_pos_embed = batch_pos_embed[
                 torch.arange(batch_size)[:, None], perm_idx, ...
@@ -1277,33 +1247,36 @@ class UNETROutputAdapter(nn.Module):
         print(f"initializing UNETR - {indices=}")
 
         if self.multimodal:
-            self.transformer_blocks: List[SpatialOutputAdapter] = nn.ModuleList(
-                [
-                    SpatialOutputAdapter(
-                        out_channels=self.out_channels,
-                        img_size=self.img_size,
-                        patch_size=self.patch_size,
-                        enc_embed_dim=enc_embed_dim,
-                        embed_dim=self.embed_dim,
-                        num_heads=self.num_heads,
-                        depth=1,
-                        mlp_ratio=self.mlp_ratio,
-                        qkv_bias=self.qkv_bias,
-                        drop_path_rate=self.drop_path_rate,
-                        attn_drop_rate=self.attn_drop_rate,
-                        norm_layer=self.norm_layer,
-                        # use_x_attn_block=self.use_x_attn_block,
-                        attn_type=self.attn_type,
-                        num_learnable_tokens=self.num_learnable_tokens,
-                        has_learnable_embed=self.has_learnable_embed,
-                        pos_embed_type=self.pos_embed_type,
-                        reconstruct_rate=self.reconstruct_rate,
-                        reconstruct_all_testing=self.reconstruct_all_testing,
-                        global_img_size=global_img_size,
-                    )
-                    for _ in range(self.depth)
-                ]
-            )
+            if self.version <= 2: 
+                self.transformer_blocks: List[SpatialOutputAdapter] = nn.ModuleList(
+                    [
+                        SpatialOutputAdapter(
+                            out_channels=self.out_channels,
+                            img_size=self.img_size,
+                            patch_size=self.patch_size,
+                            enc_embed_dim=enc_embed_dim,
+                            embed_dim=self.embed_dim,
+                            num_heads=self.num_heads,
+                            depth=1,
+                            mlp_ratio=self.mlp_ratio,
+                            qkv_bias=self.qkv_bias,
+                            drop_path_rate=self.drop_path_rate,
+                            attn_drop_rate=self.attn_drop_rate,
+                            norm_layer=self.norm_layer,
+                            # use_x_attn_block=self.use_x_attn_block,
+                            attn_type=self.attn_type,
+                            num_learnable_tokens=self.num_learnable_tokens,
+                            has_learnable_embed=self.has_learnable_embed,
+                            pos_embed_type=self.pos_embed_type,
+                            reconstruct_rate=self.reconstruct_rate,
+                            reconstruct_all_testing=self.reconstruct_all_testing,
+                            global_img_size=global_img_size,
+                        )
+                        for _ in range(self.depth)
+                    ]
+                )
+            if self.version == 3: 
+                self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
         else:
             # Normal ViT / MAE does not require a CrossAttention
             # / FullAttention Block to combine multiple modalities
@@ -1332,7 +1305,7 @@ class UNETROutputAdapter(nn.Module):
                     )
                 ]
             )
-        if self.version == 2:
+        if self.version >= 2:
             self.decoders = nn.ModuleList(
                 [
                     nn.Sequential(
@@ -1384,7 +1357,7 @@ class UNETROutputAdapter(nn.Module):
                 UNETR.Conv3DBlock(64, 64),
                 UNETR.SingleConv3DBlock(64, self.out_channels, 1),
             )
-        if self.version == 2:
+        if self.version >= 2:
             self.decoder_header_with_input = UNETR.Conv3DBlock(128, 64)
             self.decoder_header_no_input = UNETR.Conv3DBlock(64, 64)
 
@@ -1418,34 +1391,68 @@ class UNETROutputAdapter(nn.Module):
         )
 
         patchified_dim = self.patchified_dim if patchified_dim is None else patchified_dim
+        # print(f"{indices=}")
         z = []
         for i in range(self.depth):
             if self.multimodal:
-                x = self.transformer_blocks[i]._process_tokens(
-                    encoder_tokens[indices[i]],
-                    task_range,
-                    perm_idx,
-                    patchified_dim=patchified_dim,
-                    batch=batch,
-                )
+                if self.version <= 2: 
+                    # # num_patches = patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
+                    # # batch_size = encoder_tokens[indices[i]].shape[0]
+                    # # x = - torch.arange(num_patches, device=encoder_tokens[indices[i]].device).float()[None, :, None]
+                    # # x = x.repeat(batch_size, 1, self.embed_dim)
+                    # # x = torch.zeros([batch_size, num_patches, self.embed_dim]).float().to(encoder_tokens[indices[i]].device)
+                    # # x[:, 0, :] = 10.0
+                    e = encoder_tokens[indices[i]] 
+                    # e = torch.zeros_like(e).float().to(e.device)
+                    # e[:, :100, :] = 10.0
+
+                    x = self.transformer_blocks[i]._process_tokens(
+                        e,
+                        task_range,
+                        perm_idx,
+                        patchified_dim=patchified_dim,
+                        batch=batch,
+                    )
+                # x[:, 0, :] = 10.0
+                if self.version == 3:
+                    task_embeddings = []
+                    for task, (start, end) in task_range.items(): 
+                        # print(task, start, end) 
+                        task_tokens = encoder_tokens[indices[i]][:, start : end, ...]
+                        # print(f"{task_tokens.shape=}")
+                        p = perm_idx.get(task, None)
+                        # print(f"{p.shape=}")
+                        if p is not None: 
+                            task_tokens = unshuffle_patches(task_tokens, p)
+                        task_embeddings.append(task_tokens[..., None])
+                    x = torch.concat(task_embeddings, dim=-1).mean(-1)
+                    x = self.proj_context(x)
             else:
                 # the first n tokens of encoder_tokens are cls / global tokens. Since we assume that all
                 num_patches = patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
                 x = encoder_tokens[indices[i]][:, -num_patches :, ...]
+                # print(f"depth {i}: {x.shape=}")
                 x = self.proj_context(x)
+                # x[:, -1, :] = 2.0
+                # print(f"depth {i}: {x.shape=}")
                 # print(encoder_tokens[indices[i]].shape)
             x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
-            if perm_idx is not None:
+            # print(f"depth {i}: {x.shape=}")
+            if isinstance(perm_idx, torch.Tensor):
                 x = unshuffle_patches(x, perm_idx, patch_size=1)
             x = unpatchify(x, patchified_dim, patch_size=1)
+            # print(f"depth {i}: {x.shape=}")
             # print(f"{x.shape}")
             z.append(x)
 
         zb = self.decoder_upsamplers[-1](z[-1])
+        # print(f"depth 0: {zb.shape=}")
         # print(f"{zb.shape=}")
         for i in range(1, self.depth):
             za = self.decoders[self.depth - i](z[-i - 1])
             zb = self.decoder_upsamplers[self.depth - i - 1](torch.cat([za, zb], dim=1))
+            # print(f"depth {i}: {za.shape=}")
+            # print(f"depth {i}: {zb.shape=}")
             # print(f"{za.shape=}")
             # print(f"{zb.shape=}")
         if self.unetr_use_input:
@@ -1464,20 +1471,21 @@ class UNETROutputAdapter(nn.Module):
             za = self.decoders[0](batch)
             if self.version == 1:
                 x = self.decoder_header(torch.cat([za, zb], dim=1))
-            if self.version == 2:
+            if self.version >= 2:
                 x = self.decoder_header_with_input(torch.cat([za, zb], dim=1))
                 x = self.decoder_header(x)
             # print(f"{za.shape=}")
         else:
             if self.version == 1:
                 x = self.decoder_header(zb)
-            if self.version == 2:
+            if self.version >= 2:
+                # x = zb
                 x = self.decoder_header_no_input(zb)
                 x = self.decoder_header(x)
 
         x = patchify(x, patch_size=self.patch_size)
 
-        if perm_idx is not None:
+        if perm_idx is not None and isinstance(perm_idx, torch.Tensor):
             x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
         return x
 
