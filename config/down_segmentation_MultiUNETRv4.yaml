@@ -1,0 +1,28 @@
+defaults:
+  - model: MultiViT-E
+  - framework_downstream_segmentation-multilabel
+  # - cluster
+  - base_config
+  - _self_
+  - debug_datasets
+
+name: MultiUNETRv3_segmentation
+
+datasets: 
+  combined_image: False
+
+model:
+  model_params: 
+    img_size: [128, 128, 128]
+    drop_path_rate: 0.1
+    decoder_depth: 0 
+    attn_type: default
+    decoder_pos_embed_type: global_sincos
+    decoder_embed_dim: 384
+    output_tasks:
+      - seg:
+        - type: UNETROutputAdapter
+        - out_channels: 3
+        - multimodal: True
+        - unetr_use_input: True
+        - unetr_version: 4

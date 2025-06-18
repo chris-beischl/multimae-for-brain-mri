@@ -1275,8 +1275,10 @@ class UNETROutputAdapter(nn.Module):
                         for _ in range(self.depth)
                     ]
                 )
-            if self.version == 3: 
+            if self.version >= 3: 
                 self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
+            if self.version == 4: 
+                self.cross_attention = CrossAttention(enc_embed_dim, self.num_heads)
         else:
             # Normal ViT / MAE does not require a CrossAttention
             # / FullAttention Block to combine multiple modalities
@@ -1416,6 +1418,16 @@ class UNETROutputAdapter(nn.Module):
                             task_tokens = unshuffle_patches(task_tokens, p)
                         task_embeddings.append(task_tokens[..., None])
                     x = torch.concat(task_embeddings, dim=-1).mean(-1)
+
+                    if self.multimodal and self.version == 4 :
+                        context = torch.concat(task_embeddings, dim=-1)
+                        batch_size = context.shape[0]
+                        num_patches = context.shape[1]
+                        context = rearrange(context, "b n d t -> (b n) d t")
+                        context = context.permute(0, 2, 1)
+                        q = rearrange(x, "b n d -> (b n) 1 d")
+                        x = self.cross_attention(q, context)
+                        x = rearrange(x, '(b n) 1 d -> b n d', b=batch_size, n=num_patches)
                 else: 
                     x = encoder_tokens[indices[i]][:, task_range[0] : task_range[1], ...]
                     if isinstance(perm_idx, torch.Tensor):
