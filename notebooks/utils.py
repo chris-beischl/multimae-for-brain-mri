@@ -371,7 +371,6 @@ def visualize(
             # the labels to the default labels. 
             # Otherwise we set the vmin and vmax to the number of classes. 
             cmap = "viridis"
-            print(task)
             if task == seg_key:
                 vmin = 0
                 if label_remapper is not None: 

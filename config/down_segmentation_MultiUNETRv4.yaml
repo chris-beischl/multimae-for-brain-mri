@@ -4,9 +4,8 @@ defaults:
   # - cluster
   - base_config
   - _self_
-  - debug_datasets
 
-name: MultiUNETRv3_segmentation
+name: MultiUNETRv4_segmentation
 
 datasets: 
   combined_image: False
