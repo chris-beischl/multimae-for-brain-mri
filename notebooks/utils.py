@@ -181,7 +181,7 @@ def visualize(
     input_tasks: List[str] = None,
     output_tasks: List[str] = None,
     slice: int = None,
-    seg_key: str = None,
+    seg_key: str = "seg",
     label_remapper = None, 
     reconstructed_name: str = "reconstructed_patches"
 ):
@@ -278,74 +278,73 @@ def visualize(
     # iterate over all tasks: 
     for i, task in enumerate(all_tasks):
         # if the task is in the input tasks, we plot the input
-        if task in input_tasks:
-            # if batch is provided, we plot the input image
-            if has_batch:
-                # if only one image is provided per task, axis cannot be 
-                # accessed by 2d index. 
-                ax = axs[i, 0] if mode == "vertical" else axs[0, i]
-                # if n_images_per_task > 1:
-                # else:
-                #     ax = axs[i]
-                
-                # load image
-                if task == seg_key: 
-                    img = batch[task][sample_idx]
+        # if batch is provided, we plot the input image
+        if has_batch and task in batch:
+            # if only one image is provided per task, axis cannot be 
+            # accessed by 2d index. 
+            ax = axs[i, 0] if mode == "vertical" else axs[0, i]
+            # if n_images_per_task > 1:
+            # else:
+            #     ax = axs[i]
+            
+            # load image
+            if task == seg_key: 
+                img = batch[task][sample_idx]
+            else: 
+                if batch_uses_images:
+                    img = batch['images'][sample_idx, input_tasks.index(task), ...]
                 else: 
-                    if batch_uses_images:
-                        img = batch['images'][sample_idx, input_tasks.index(task), ...]
-                    else: 
-                        img = batch[task][sample_idx, 0]
-                
-                # determine vmin and vmax for the image
-                vmin, vmax = -1, 1
-                # vmin, vmax = None, None
-                
-                # if the task is a segmentation task, we set the vmin and vmax
-                # to the number of classes
-                if task == seg_key:
-                    vmin = 0
-                    img = label_remapper(img[None, ...])[0] if label_remapper is not None else img[0]
-                    vmax = img.max().item()
-                img_slice = img[ ..., slice].detach().cpu().numpy()
-                ax.set_ylabel(task)
-                ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
-                ax.set_title(f"{task} input")
+                    img = batch[task][sample_idx, 0]
+            
+            # determine vmin and vmax for the image
+            vmin, vmax = -1, 1
+            # vmin, vmax = None, None
+            
+            # if the task is a segmentation task, we set the vmin and vmax
+            # to the number of classes
+            if task == seg_key:
+                vmin = 0
+                img = label_remapper(img[None, ...])[0] if label_remapper is not None else img[0]
+                vmax = img.max().item()
+            img_slice = img[ ..., slice].detach().cpu().numpy()
+            ax.set_ylabel(task)
+            ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
+            ax.set_title(f"{task} input")
 
-            # if it is a input task and pred is provided, render the selected 
-            # patches
-            if has_pred:
-                # we don't need to check if only one image is provided per task, 
-                # because using pred will always lead to at least two images 
-                # per task (selected and reconstructed)
-                ax = (
-                    axs[i, 1 * has_batch]
-                    if mode == "vertical"
-                    else axs[1 * has_batch, i]
-                )
-                if pred_uses_images:
-                    img = pred["selected_patches"]['images'][sample_idx, input_tasks.index(task)][None, ...]
-                    # img = batch['images'][sample_idx, input_tasks.index(task), ...]
-                else: 
-                    # img = batch[task][sample_idx, 0]
-                    img = pred["selected_patches"][task][sample_idx]
-                vmin, vmax = -1, 1
-                # vmin, vmax = None, None
+        # if it is a input task and pred is provided, render the selected 
+        # patches
+        if has_pred and task in pred['selected_patches']:
+            # we don't need to check if only one image is provided per task, 
+            # because using pred will always lead to at least two images 
+            # per task (selected and reconstructed)
+            ax = (
+                axs[i, 1 * has_batch]
+                if mode == "vertical"
+                else axs[1 * has_batch, i]
+            )
+            if pred_uses_images:
+                img = pred["selected_patches"]['images'][sample_idx, input_tasks.index(task)][None, ...]
+                # img = batch['images'][sample_idx, input_tasks.index(task), ...]
+            else: 
+                # img = batch[task][sample_idx, 0]
+                img = pred["selected_patches"][task][sample_idx]
+            vmin, vmax = -1, 1
+            # vmin, vmax = None, None
 
-                # if the task is a segmentation task, we set the vmin and vmax
-                # to the number of classes
-                if task == seg_key:
-                    if img.shape[-4] > 1 and label_remapper is not None: 
-                        # img = img.sigmoid() > 0.5
-                        img = label_remapper(img[None, ...])
-                    # img = torch.argmax(img, dim=-4, keepdim=True)
-                    vmin = 0
-                    # vmax = pred[reconstructed_name][task].shape[-4] - 1
-                    vmax = pred[reconstructed_name][task].shape[-4]
-                img_slice = img[0, ..., slice].detach().cpu().numpy()
-                ax.set_ylabel(task)
-                ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
-                ax.set_title(f"{task} selected patches")
+            # if the task is a segmentation task, we set the vmin and vmax
+            # to the number of classes
+            if task == seg_key:
+                if img.shape[-4] > 1 and label_remapper is not None: 
+                    # img = img.sigmoid() > 0.5
+                    img = label_remapper(img[None, ...])
+                # img = torch.argmax(img, dim=-4, keepdim=True)
+                vmin = 0
+                # vmax = pred[reconstructed_name][task].shape[-4] - 1
+                vmax = pred[reconstructed_name][task].shape[-4]
+            img_slice = img[0, ..., slice].detach().cpu().numpy()
+            ax.set_ylabel(task)
+            ax.imshow(img_slice, cmap="viridis", vmin=vmin, vmax=vmax)
+            ax.set_title(f"{task} selected patches")
 
         # if the task is in the output tasks, we plot the reconstructed patches
         # if pred is provided, we plot the reconstructed patches
@@ -372,6 +371,7 @@ def visualize(
             # the labels to the default labels. 
             # Otherwise we set the vmin and vmax to the number of classes. 
             cmap = "viridis"
+            print(task)
             if task == seg_key:
                 vmin = 0
                 if label_remapper is not None: 

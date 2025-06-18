@@ -1391,72 +1391,45 @@ class UNETROutputAdapter(nn.Module):
         )
 
         patchified_dim = self.patchified_dim if patchified_dim is None else patchified_dim
-        # print(f"{indices=}")
+        
         z = []
         for i in range(self.depth):
-            if self.multimodal:
-                if self.version <= 2: 
-                    # # num_patches = patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
-                    # # batch_size = encoder_tokens[indices[i]].shape[0]
-                    # # x = - torch.arange(num_patches, device=encoder_tokens[indices[i]].device).float()[None, :, None]
-                    # # x = x.repeat(batch_size, 1, self.embed_dim)
-                    # # x = torch.zeros([batch_size, num_patches, self.embed_dim]).float().to(encoder_tokens[indices[i]].device)
-                    # # x[:, 0, :] = 10.0
-                    e = encoder_tokens[indices[i]] 
-                    # e = torch.zeros_like(e).float().to(e.device)
-                    # e[:, :100, :] = 10.0
-
-                    x = self.transformer_blocks[i]._process_tokens(
-                        e,
-                        task_range,
-                        perm_idx,
-                        patchified_dim=patchified_dim,
-                        batch=batch,
-                    )
-                # x[:, 0, :] = 10.0
-                if self.version == 3:
+            if self.multimodal and self.version <= 2:
+                e = encoder_tokens[indices[i]] 
+                x = self.transformer_blocks[i]._process_tokens(
+                    e,
+                    task_range,
+                    perm_idx,
+                    patchified_dim=patchified_dim,
+                    batch=batch,
+                )
+            else:
+                # for each token, average over all modalities. 
+                # For UNETR only one modality i.e. no averaging
+                # Tokens must be unshuffled. 
+                if (not isinstance(perm_idx, torch.Tensor)) and (perm_idx is not None): 
                     task_embeddings = []
                     for task, (start, end) in task_range.items(): 
-                        # print(task, start, end) 
                         task_tokens = encoder_tokens[indices[i]][:, start : end, ...]
-                        # print(f"{task_tokens.shape=}")
                         p = perm_idx.get(task, None)
-                        # print(f"{p.shape=}")
                         if p is not None: 
                             task_tokens = unshuffle_patches(task_tokens, p)
                         task_embeddings.append(task_tokens[..., None])
                     x = torch.concat(task_embeddings, dim=-1).mean(-1)
-                    x = self.proj_context(x)
-            else:
-                # the first n tokens of encoder_tokens are cls / global tokens. Since we assume that all
-                num_patches = patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
-                x = encoder_tokens[indices[i]][:, -num_patches :, ...]
-                # print(f"depth {i}: {x.shape=}")
+                else: 
+                    x = encoder_tokens[indices[i]][:, task_range[0] : task_range[1], ...]
+                    if isinstance(perm_idx, torch.Tensor):
+                        x = unshuffle_patches(x, perm_idx, patch_size=1)
                 x = self.proj_context(x)
-                # x[:, -1, :] = 2.0
-                # print(f"depth {i}: {x.shape=}")
-                # print(encoder_tokens[indices[i]].shape)
             x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
-            # print(f"depth {i}: {x.shape=}")
-            if isinstance(perm_idx, torch.Tensor):
-                x = unshuffle_patches(x, perm_idx, patch_size=1)
             x = unpatchify(x, patchified_dim, patch_size=1)
-            # print(f"depth {i}: {x.shape=}")
-            # print(f"{x.shape}")
             z.append(x)
 
         zb = self.decoder_upsamplers[-1](z[-1])
-        # print(f"depth 0: {zb.shape=}")
-        # print(f"{zb.shape=}")
         for i in range(1, self.depth):
             za = self.decoders[self.depth - i](z[-i - 1])
             zb = self.decoder_upsamplers[self.depth - i - 1](torch.cat([za, zb], dim=1))
-            # print(f"depth {i}: {za.shape=}")
-            # print(f"depth {i}: {zb.shape=}")
-            # print(f"{za.shape=}")
-            # print(f"{zb.shape=}")
         if self.unetr_use_input:
-            # print(input_images.keys())
             if "images" in batch:
                 # if modalities are already stacked, there is a 'images' object in input_images
                 # and it does not need to be restacked.
@@ -1469,23 +1442,24 @@ class UNETROutputAdapter(nn.Module):
                 )
             # print(input_images.shape)
             za = self.decoders[0](batch)
+            # za = processed input 
+            # zb = processed tokens
+            x = torch.cat([za, zb], dim=1)
             if self.version == 1:
-                x = self.decoder_header(torch.cat([za, zb], dim=1))
-            if self.version >= 2:
-                x = self.decoder_header_with_input(torch.cat([za, zb], dim=1))
                 x = self.decoder_header(x)
-            # print(f"{za.shape=}")
+            if self.version >= 2:
+                x = self.decoder_header_with_input(x)
+                x = self.decoder_header(x)
         else:
             if self.version == 1:
                 x = self.decoder_header(zb)
             if self.version >= 2:
-                # x = zb
                 x = self.decoder_header_no_input(zb)
                 x = self.decoder_header(x)
 
         x = patchify(x, patch_size=self.patch_size)
 
-        if perm_idx is not None and isinstance(perm_idx, torch.Tensor):
+        if isinstance(perm_idx, torch.Tensor):
             x, _ = shuffle_patches(x, patch_size=self.patch_size, permutations=perm_idx)
         return x
 

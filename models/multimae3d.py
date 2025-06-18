@@ -502,12 +502,9 @@ class MultiMAE3D(torch.nn.Module):
             task_range = task_ranges[task] if task in task_ranges else None
             perm_index = perm_indices[task] if task in perm_indices else None
             if hasattr(output_adapter, 'unetr_use_input'):  
-                if len(self.input_adapters) == 1: 
-                    perm_index = perm_indices[list(self.input_adapters.keys())[0]] if perm_index is None else perm_index
-                else: 
-                    perm_index = perm_indices if perm_index is None else perm_index
-                    task_range = task_ranges if task_range is None else task_range
-            
+                perm_index = perm_indices if perm_index is None else perm_index
+                task_range = task_ranges if task_range is None else task_range
+                
             output_patches = output_adapter(
                 encoder_tokens,
                 task_range,
