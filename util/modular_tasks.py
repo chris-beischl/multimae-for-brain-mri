@@ -75,9 +75,9 @@ class MultiMAEAutoencoderModule(TaskModule):
     def _get_metrics(self):
         self.metrics = torch.nn.ModuleDict(
             {
-                "ssim": StructuralSimilarityIndexMeasure(data_range=1.0),
-                "psnr": PeakSignalNoiseRatio(data_range=1.0),
-                "mse": MeanSquaredError(),
+                "ssim": StructuralSimilarityIndexMeasure(data_range=(-1.0, 1.0)),
+                "psnr": PeakSignalNoiseRatio(data_range=(-1.0, 1.0)),
+                # "mse": MeanSquaredError(),
             }
         )
 
@@ -139,7 +139,15 @@ class MultiMAEAutoencoderModule(TaskModule):
         for name, metric in self.metrics.items():
             if target.device != metric.device:
                 metric = metric.to(target.device)
-            metric_results[name] = metric(pred, target)
+
+            if self.test_stage: 
+                for i in range(target.shape[1]): 
+                    metric_result = metric(pred[:, i], target[: ,i])
+                    metric_results[f"{name}-{i}"] = metric_result
+            else: 
+                    metric_result = metric(pred, target)
+                    metric_results[name] = metric_result
+        # print(metric_results)
         return metric_results
 
     def visualize(self, batch, input, output, random_idx, axs):

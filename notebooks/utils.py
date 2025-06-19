@@ -274,12 +274,11 @@ def visualize(
         # to avoid out of bounds errors
         slice = slice % n_slices
     fig, axs = plt.subplots(y_elem, x_elem, figsize=(5 * x_elem, 5 * y_elem), squeeze=False)
-
     # iterate over all tasks: 
     for i, task in enumerate(all_tasks):
         # if the task is in the input tasks, we plot the input
         # if batch is provided, we plot the input image
-        if has_batch and task in batch:
+        if has_batch and (task in batch or task in input_tasks):
             # if only one image is provided per task, axis cannot be 
             # accessed by 2d index. 
             ax = axs[i, 0] if mode == "vertical" else axs[0, i]
@@ -313,7 +312,7 @@ def visualize(
 
         # if it is a input task and pred is provided, render the selected 
         # patches
-        if has_pred and task in pred['selected_patches']:
+        if has_pred and (task in pred['selected_patches'] or task in input_tasks):
             # we don't need to check if only one image is provided per task, 
             # because using pred will always lead to at least two images 
             # per task (selected and reconstructed)

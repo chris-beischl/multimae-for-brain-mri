@@ -1413,6 +1413,8 @@ class UNETROutputAdapter(nn.Module):
                     task_embeddings = []
                     for task, (start, end) in task_range.items(): 
                         task_tokens = encoder_tokens[indices[i]][:, start : end, ...]
+                        if task_tokens.shape[1] == 0: 
+                            continue
                         p = perm_idx.get(task, None)
                         if p is not None: 
                             task_tokens = unshuffle_patches(task_tokens, p)

@@ -111,6 +111,8 @@ class MultiMAE3D(torch.nn.Module):
         # self.return_as_image = return_as_image
         self.token_aggregation = token_aggregation
         self.eval_masking = eval_masking
+        # if not None, any task in batch with 100% masking will be replaced by this value
+        self.full_masked_val = None
 
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
@@ -332,78 +334,24 @@ class MultiMAE3D(torch.nn.Module):
             permutations=permutations,
         )
 
-        # if leave_one_out:
-        #     loo_key = sample_random_key(self.input_adapters)
-        #     selected_keys = [
-        #         key for key in self.input_adapters.keys() if not key == loo_key
-        #     ]
-        #     # if isinstance(mask_ratio, float):
-        #     #     mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
-        #     # mask_ratio[loo_key] = 1.0
-        # else:
-        #     selected_keys = list(self.input_adapters.keys())
-
-        # # this could be prettier, but for now I leve it at that
-        # if use_dirichlet:
-        #     if isinstance(mask_ratio, dict):
-        #         raise NotImplementedError
-        #     dirichlet_alpha = (
-        #         self.dirichlet_alpha if dirichlet_alpha is None else dirichlet_alpha
-        #     )
-        #     # dirichlet_mask_ratio = generate_dirichlet_masked(len(self.input_adapters), dirichlet_alpha, mask_ratio)
-        #     dirichlet_mask_ratio = generate_dirichlet_masked(
-        #         len(selected_keys), dirichlet_alpha, mask_ratio
-        #     )
-        #     mask_ratio = {
-        #         k: dirichlet_mask_ratio[i] for i, k in enumerate(selected_keys)
-        #     }
-
-        # if leave_one_out:
-        #     if isinstance(mask_ratio, float):
-        #         mask_ratio = {k: mask_ratio for k in self.input_adapters.keys()}
-        #     mask_ratio[loo_key] = 1.0
-
         for task in self.input_adapters:
-
-            # # Patchify task
-            # patches = patchify(x[task], self.patch_size)
-            # # Shuffle patches for masking
-            # if permutations is not None:
-            #     patches_shuffled, perm_idx = shuffle_patches(
-            #         patches, self.patch_size, permutations[task]
-            #     )
-            # else:
-            #     patches_shuffled, perm_idx = shuffle_patches(patches, self.patch_size)
-
-            # perm_indices[task] = perm_idx
-
-            # # Compute number of selected (kept) patches
-            # batch_size = patches.shape[0]
-            # num_patches = patches.shape[1]
-
-            # if mask_ratio is None:
-            #     mr = self.mask_ratio.get(task, mask_ratio)
-            #     num_selected_patches = int((1 - mr) * num_patches)
-            # else:
-            #     if isinstance(mask_ratio, float):
-            #         num_selected_patches = int((1 - mask_ratio) * num_patches)
-            #     elif isinstance(mask_ratio, dict) or isinstance(mask_ratio, DictConfig):
-            #         num_selected_patches = int((1 - mask_ratio[task]) * num_patches)
-            #     else:
-            #         print(f"mask_ratio type: {type(mask_ratio)}")
-            #         raise NotImplementedError
-
-            # # Use the first num_selected_patches of the shuffled patches for selection
-            # selected_shuffled_patches = patches_shuffled[:, :num_selected_patches]
-            # selected_patches[task] = selected_shuffled_patches
-
-            # # The remaining patches are masked
-            # masked_shuffled_patches = patches_shuffled[:, num_selected_patches:]
-            # masked_patches[task] = masked_shuffled_patches
-
             selected_shuffled_patches = selected_patches[task]
             num_selected_patches = selected_shuffled_patches.shape[1]
             # masked_shuffled_patches = masked_patches[task]
+
+            if self.full_masked_val is not None and isinstance(mask_ratio, dict): 
+                image_tasks = ['t1', 't1c', 't2', 'fla']
+                for mask_task, val in mask_ratio.items(): 
+                    if task == mask_task and val == 1.0: 
+                        # selected_shuffled_patches = torch.zeros_like(selected_shuffled_patches)
+                        selected_shuffled_patches = torch.full_like(selected_shuffled_patches, self.full_masked_val)
+                        # print(f"setting task {mask_task} to {self.full_masked_val}")
+                    if task == 'images' and val == 1.0 and mask_task in image_tasks: 
+                        channel_idx = image_tasks.index(mask_task)
+                        # print(f"setting channel {channel_idx} of 'images' to {self.full_masked_val}")
+                        # print(channel_idx)
+                        selected_shuffled_patches[:, :, channel_idx] = self.full_masked_val
+                            
             perm_idx = perm_indices[task]
             batch_size = selected_shuffled_patches.shape[0]
 
