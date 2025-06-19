@@ -278,43 +278,101 @@ class SpatialOutputAdapter(nn.Module):
         self.enc_embed_dim = enc_embed_dim
         self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
 
+    @staticmethod
+    def apply_pos_embed_to_query(
+        query, batch_pos_embed, perm_idx: Optional[torch.Tensor]
+    ):
+        # print(f"apply_pos_embed_to_query")
+        batch_size = query.shape[0]
+        if perm_idx is None:
+            query += batch_pos_embed
+        else:
+            query += batch_pos_embed[torch.arange(batch_size)[:, None], perm_idx, ...]
+        return query
+
+    @staticmethod
+    def apply_pos_embed_to_context(context, batch_pos_embed, perm_indices, task_ranges):
+        # print(f"apply_pos_embed_to_context")
+        batch_size = context.shape[0]
+        new_context = []
+        for task, (start, end) in task_ranges.items():
+            task_context_num_tokens = context[:, start:end].shape[1]
+            if task in perm_indices:
+                task_perm_idx = perm_indices[task]
+                task_batch_pos_embed = batch_pos_embed[
+                    torch.arange(batch_size)[:, None], task_perm_idx, ...
+                ]
+            else:
+                task_batch_pos_embed = batch_pos_embed
+            selected_task_batch_pos_embed = task_batch_pos_embed[
+                :, :task_context_num_tokens
+            ]
+            new_context.append(context[:, start:end] + selected_task_batch_pos_embed)
+        new_context = torch.concat(new_context, dim=1)
+        
+        cls_dims = context.shape[0] - new_context.shape[0]
+        new_context = torch.concat([context[:, :cls_dims], new_context], dim=1)
+        return new_context
+
     def _process_tokens(
         self,
         encoder_tokens,
-        task_range: Optional[Tuple[int, int]],
-        perm_idx: Optional[torch.Tensor],
+        task_range: Optional[Union[Dict[str, Tuple[int, int]], Tuple[int, int]]],
+        perm_idx: Optional[Union[Dict[str, torch.Tensor], torch.Tensor]],
         patchified_dim: Tuple[int, int, int] = None,
         return_all_layers: bool = False,
         batch: Optional[Dict[str, torch.Tensor]] = None,
+        adapter_task: str = None,
     ):
-        # task range contains the range in encoder tokens which belong to this task
-        # if task_range is not None:
-        #     num_selected_tokens = task_range[1] - task_range[0]
-        # else:
-        #     # if task is not in the encoder tokens, all query tokens will be masked
-        #     num_selected_tokens = 0
-
         # if SpatialOutputAdapter receives a list of encoder tokens (for each
         # encoder block one), it uses the last layer
         if isinstance(encoder_tokens, list):
             encoder_tokens = encoder_tokens[-1]
 
+        # handle task_range
+        if isinstance(task_range, tuple):
+            query_task_range = task_range
+            context_task_range = None
+        elif isinstance(task_range, dict):
+            query_task_range = task_range.get(adapter_task, None)
+            context_task_range = task_range
+        
+        # handle perm_idx
+        if isinstance(perm_idx, torch.Tensor):
+            query_perm_idx = perm_idx
+            context_perm_idx = None
+        elif isinstance(task_range, dict):
+            query_perm_idx = perm_idx.get(adapter_task, None)
+            context_perm_idx = perm_idx
+
+        # if query_task_range is not None -> Task is part of input tasks
+        # Compute the number of tokens that is passed from the input
+        # Can be 0 (i.e. fully masked but part of input tasks)
         num_selected_tokens = (
-            task_range[1] - task_range[0] if task_range is not None else 0
+            query_task_range[1] - query_task_range[0]
+            if query_task_range is not None
+            else 0
         )
 
+        # if patchified_dim is specified, could be a different size than
+        # learned size -> needs to recompute number of patches for the 
+        # different sized input.
+        # Otherwise use self.num_patches
         num_patches = (
             self.num_patches
             if patchified_dim is None
             else patchified_dim[0] * patchified_dim[1] * patchified_dim[2]
         )
 
+        # Compute number of masked_tokens
+        # reconstruct_all_testing is used to reduce the number of tokens 
+        # during training to enable larger batches. 
+        # This was just experimental and we did not follow this idea further. 
         num_masked_tokens = num_patches - num_selected_tokens  # put select ratio here
         if not self.training and self.reconstruct_all_testing:
             reconstruct_rate = 1.0
         else:
             reconstruct_rate = self.reconstruct_rate
-
         num_masked_tokens = int(num_masked_tokens * reconstruct_rate)
 
         batch_size = encoder_tokens.shape[0]
@@ -323,10 +381,12 @@ class SpatialOutputAdapter(nn.Module):
         context_tokens = self.proj_context(encoder_tokens)
 
         # repeat mask token for each masked token from the input.
-        # If this task is not part of the encoder tokens, all tokens will be masked
+        # If this task is not part of the encoder tokens or is 100% masked, all 
+        # tokens will be masked
         masked_tokens = self.mask_token.repeat(batch_size, num_masked_tokens, 1)
 
-        # apply same positional embedding to all batches in this task
+        # generate the fitting positional embedding for the input size and repeat it
+        # for the entire batch. 
         batch_pos_embed, patchified_dim = get_batch_pos_embed(
             batch=batch,
             pos_embed=self.pos_embed,
@@ -338,27 +398,33 @@ class SpatialOutputAdapter(nn.Module):
             patch_size=self.patch_size,
             batch_size=batch_size,
         )
-
-        if perm_idx is not None:
-            batch_pos_embed = batch_pos_embed[
-                torch.arange(batch_size)[:, None], perm_idx, ...
-            ]
-
-        batch_pos_embed = batch_pos_embed[
-            :, : num_selected_tokens + num_masked_tokens, ...
-        ]
-        # the query only uses context tokens specific for this task
-        # if task is not in the encoder tokens, all query tokens will be masked
-        if task_range is not None:
+        
+        # The query is the combination of the selected tokens corresponding to this
+        # adapters task, and concatinated with masked_tokens for all the input patches 
+        # that have been masked.
+        # If query_task_range is not None, it means that this adapter task is part
+        # of the input (even if it is 100% masked), which means that it has a 
+        # permutation.
+        if query_task_range is not None:
             if self.attn_type == "full":
-                queries, context_tokens = pop_range(context_tokens, task_range)
+                queries, context_tokens = pop_range(context_tokens, query_task_range)
             else:
-                queries = context_tokens[:, task_range[0] : task_range[1]]
+                queries = context_tokens[:, query_task_range[0] : query_task_range[1]]
             queries = torch.cat([queries, masked_tokens], dim=1)
         else:
             queries = masked_tokens
+
         # add positional embedding to queries
-        queries = queries + batch_pos_embed
+        queries = self.apply_pos_embed_to_query(
+            queries, batch_pos_embed, query_perm_idx
+        )
+        
+        # if task_range is not just a tuple but a dictionary of tuples, then we apply 
+        # positional embeddings to all tasks within context, otherwise we skip this step.
+        if context_task_range is not None:
+            context_tokens = self.apply_pos_embed_to_context(
+                context_tokens, batch_pos_embed, context_perm_idx, context_task_range
+            )
 
         # add learnable tokens for this task
         if self.num_learnable_tokens > 0:
@@ -401,11 +467,17 @@ class SpatialOutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
         batch: Optional[Dict[str, torch.Tensor]] = None,
+        adapter_task: str = None,
         *args,
         **kwargs,
     ):
         x = self._process_tokens(
-            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
+            encoder_tokens,
+            task_range,
+            perm_idx,
+            patchified_dim,
+            batch=batch,
+            adapter_task=adapter_task,
         )
 
         # remove learnable tokens
@@ -538,12 +610,18 @@ class SegmenterOutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
         batch: Optional[Dict[str, torch.Tensor]] = None,
+        adapter_task: str = None,
         *args,
         **kwargs,
     ):
 
         x = self.spatial_output_adapter._process_tokens(
-            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
+            encoder_tokens,
+            task_range,
+            perm_idx,
+            patchified_dim,
+            batch=batch,
+            adapter_task=adapter_task,
         )
 
         if not self.training and self.reconstruct_all_testing:
@@ -841,6 +919,7 @@ class SETROutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
         batch: Optional[Dict[str, torch.Tensor]] = None,
+        adapter_task: str = None,
         *args,
         **kwargs,
     ):
@@ -849,7 +928,12 @@ class SETROutputAdapter(nn.Module):
         )
 
         x = self.spatial_output_adapter._process_tokens(
-            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
+            encoder_tokens,
+            task_range,
+            perm_idx,
+            patchified_dim,
+            batch=batch,
+            adapter_task=adapter_task,
         )
 
         x = x.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1)
@@ -984,6 +1068,7 @@ class ConvSpatialOutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
         batch: Optional[Dict[str, torch.Tensor]] = None,
+        adapter_task: str = None,
         *args,
         **kwargs,
     ):
@@ -1112,12 +1197,18 @@ class PatchConvSpatialOutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
         batch: Optional[Dict[str, torch.Tensor]] = None,
+        adapter_task: str = None,
         *args,
         **kwargs,
     ):
         print(f"PatchConvSpatialAdapter start forward")
         x = self.spatial_output_adapter._process_tokens(
-            encoder_tokens, task_range, perm_idx, patchified_dim, batch=batch
+            encoder_tokens,
+            task_range,
+            perm_idx,
+            patchified_dim,
+            batch=batch,
+            adapter_task=adapter_task,
         )
 
         print(f"PatchConvSpatialAdapter after _process_tokens")
@@ -1247,7 +1338,7 @@ class UNETROutputAdapter(nn.Module):
         print(f"initializing UNETR - {indices=}")
 
         if self.multimodal:
-            if self.version <= 2: 
+            if self.version <= 2:
                 self.transformer_blocks: List[SpatialOutputAdapter] = nn.ModuleList(
                     [
                         SpatialOutputAdapter(
@@ -1275,10 +1366,19 @@ class UNETROutputAdapter(nn.Module):
                         for _ in range(self.depth)
                     ]
                 )
-            if self.version >= 3: 
+            if self.version >= 3:
                 self.proj_context = nn.Linear(enc_embed_dim, self.embed_dim)
-            if self.version >= 4: 
+            if self.version >= 4:
                 self.cross_attention = CrossAttention(enc_embed_dim, self.num_heads)
+            if self.version == 6:
+                self.pos_embed, self.global_grid_size = build_position_embedding(
+                    num_patches=self.num_patches,
+                    embed_dim=enc_embed_dim,
+                    pos_embed_type=self.pos_embed_type,
+                    patchified_dim=self.patchified_dim,
+                    patch_size=self.patch_size,
+                    global_img_size=global_img_size,
+                )
         else:
             # Normal ViT / MAE does not require a CrossAttention
             # / FullAttention Block to combine multiple modalities
@@ -1377,6 +1477,7 @@ class UNETROutputAdapter(nn.Module):
         perm_idx: Optional[torch.Tensor],
         patchified_dim: Tuple[int, int, int] = None,
         batch: Optional[Dict[str, torch.Tensor]] = None,
+        adapter_task: str = None,
         *args,
         **kwargs,
     ):
@@ -1392,36 +1493,39 @@ class UNETROutputAdapter(nn.Module):
             )
         )
 
-        patchified_dim = self.patchified_dim if patchified_dim is None else patchified_dim
-        
+        patchified_dim = (
+            self.patchified_dim if patchified_dim is None else patchified_dim
+        )
+
         z = []
         for i in range(self.depth):
             if self.multimodal and self.version <= 2:
-                e = encoder_tokens[indices[i]] 
+                e = encoder_tokens[indices[i]]
                 x = self.transformer_blocks[i]._process_tokens(
                     e,
                     task_range,
                     perm_idx,
                     patchified_dim=patchified_dim,
                     batch=batch,
+                    adapter_task=adapter_task,
                 )
             else:
-                # for each token, average over all modalities. 
+                # for each token, average over all modalities.
                 # For UNETR only one modality i.e. no averaging
-                # Tokens must be unshuffled. 
-                if (not isinstance(perm_idx, torch.Tensor)) and (perm_idx is not None): 
+                # Tokens must be unshuffled.
+                if (not isinstance(perm_idx, torch.Tensor)) and (perm_idx is not None):
                     task_embeddings = []
-                    for task, (start, end) in task_range.items(): 
-                        task_tokens = encoder_tokens[indices[i]][:, start : end, ...]
-                        if task_tokens.shape[1] == 0: 
+                    for task, (start, end) in task_range.items():
+                        task_tokens = encoder_tokens[indices[i]][:, start:end, ...]
+                        if task_tokens.shape[1] == 0:
                             continue
                         p = perm_idx.get(task, None)
-                        if p is not None: 
+                        if p is not None:
                             task_tokens = unshuffle_patches(task_tokens, p)
                         task_embeddings.append(task_tokens[..., None])
                     x = torch.concat(task_embeddings, dim=-1).mean(-1)
 
-                    if self.multimodal and self.version == 4 :
+                    if self.multimodal and self.version == 4:
                         # version 4: patch-wise cross-attention (pwca)
                         context = torch.concat(task_embeddings, dim=-1)
                         batch_size = context.shape[0]
@@ -1430,14 +1534,40 @@ class UNETROutputAdapter(nn.Module):
                         context = context.permute(0, 2, 1)
                         q = rearrange(x, "b n d -> (b n) 1 d")
                         x = self.cross_attention(q, context)
-                        x = rearrange(x, '(b n) 1 d -> b n d', b=batch_size, n=num_patches)
-                    if self.multimodal and self.version == 5 :
+                        x = rearrange(
+                            x, "(b n) 1 d -> b n d", b=batch_size, n=num_patches
+                        )
+                    if self.multimodal and self.version == 5:
                         # version 5: full cross-attention (fca)
                         context = torch.concat(task_embeddings, dim=1).squeeze(-1)
                         # context = rearrange(x, "b n d t -> b (n t) d")
                         x = self.cross_attention(x, context)
-                else: 
-                    x = encoder_tokens[indices[i]][:, task_range[0] : task_range[1], ...]
+                    if self.multimodal and self.version == 6:
+                        e = encoder_tokens[indices[i]]
+                        batch_size = x.shape[0]
+                        batch_pos_embed, patchified_dim = get_batch_pos_embed(
+                            batch=batch,
+                            pos_embed=self.pos_embed,
+                            pos_embed_type=self.pos_embed_type,
+                            input_patchified_dim=(
+                                self.patchified_dim if patchified_dim is None else patchified_dim
+                            ),
+                            global_grid_size=self.global_grid_size,
+                            patch_size=self.patch_size,
+                            batch_size=batch_size,
+                        )
+                        query_perm_idx = perm_idx.get(adapter_task, None)
+                        if query_perm_idx is not None: 
+                            print(f"{query_perm_idx.shape=}")
+                        x = SpatialOutputAdapter.apply_pos_embed_to_query(x, batch_pos_embed, query_perm_idx)
+                        context = SpatialOutputAdapter.apply_pos_embed_to_context(e, batch_pos_embed, perm_idx, task_range)
+                        # context = e
+                        # context = rearrange(x, "b n d t -> b (n t) d")
+                        x = self.cross_attention(x, context)
+                else:
+                    x = encoder_tokens[indices[i]][
+                        :, task_range[0] : task_range[1], ...
+                    ]
                     if isinstance(perm_idx, torch.Tensor):
                         x = unshuffle_patches(x, perm_idx, patch_size=1)
                 x = self.proj_context(x)
@@ -1462,7 +1592,7 @@ class UNETROutputAdapter(nn.Module):
                 )
             # print(input_images.shape)
             za = self.decoders[0](batch)
-            # za = processed input 
+            # za = processed input
             # zb = processed tokens
             x = torch.cat([za, zb], dim=1)
             if self.version == 1:

@@ -74,6 +74,7 @@ class MultiMAE3D(torch.nn.Module):
         num_drloc_pairs: int = 0,
         token_aggregation: str = None,
         eval_masking: bool = True,
+        apply_pos_embed_to_context: bool = False,  
         # return_as_image: bool = False,
         *args,
         **kwargs,
@@ -93,6 +94,7 @@ class MultiMAE3D(torch.nn.Module):
 
         # =====================================================================
         # store additional parameters here:
+        self.apply_pos_embed_to_context = apply_pos_embed_to_context 
         self.img_size = to_3tuple(img_size)
         self.patch_size = to_3tuple(patch_size)
         self.num_global_tokens = num_global_tokens
@@ -113,6 +115,7 @@ class MultiMAE3D(torch.nn.Module):
         self.eval_masking = eval_masking
         # if not None, any task in batch with 100% masking will be replaced by this value
         self.full_masked_val = None
+        self.apply_pos_embed_to_context = apply_pos_embed_to_context
 
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
@@ -121,6 +124,7 @@ class MultiMAE3D(torch.nn.Module):
         print(
             f"img_size: {img_size}, patch_size: {patch_size}, num_patches: {self.num_patches}"
         )
+        print(f"{apply_pos_embed_to_context=}")
 
         # =====================================================================
         # init input and output adapters
@@ -133,6 +137,7 @@ class MultiMAE3D(torch.nn.Module):
             if "images" in self.input_adapters
             else None
         )
+        
         for _, output_adapter in output_adapters.items():
             output_adapter.init(
                 enc_embed_dim=embed_dim,
@@ -163,7 +168,6 @@ class MultiMAE3D(torch.nn.Module):
 
         # =====================================================================
         # init positional_embeddings
-
         self.pos_embed, self.global_grid_size = build_position_embedding(
             num_patches=self.num_patches,
             embed_dim=embed_dim,
@@ -172,27 +176,6 @@ class MultiMAE3D(torch.nn.Module):
             patch_size=self.patch_size,
             global_img_size=global_img_size,
         )
-        # self.global_grid_size = self.patchified_dim
-        # if self.pos_embed_type == "perceptron":
-        #     self.pos_embed = build_perceptron_position_embedding(
-        #         num_patches=self.num_patches, embed_dim=self.embed_dim
-        #     )
-        # elif pos_embed_type == "sincos":
-        #     self.pos_embed = build_3d_sincos_position_embedding(
-        #         grid_size=self.patchified_dim, embed_dim=embed_dim
-        #     )
-        # elif pos_embed_type == "global_sincos":
-        #     ## compute pos_embed based on a larger "global" grid
-        #     ## any image smaller will be indexed according to position in the global grid
-        #     ## should have same voxel spacing!! - otherwise interpolate
-        #     self.global_grid_size = calc_patchified_dim(global_img_size, patch_size)
-        #     self.pos_embed = build_3d_sincos_position_embedding_as_grid(
-        #         grid_size=self.global_grid_size, embed_dim=embed_dim
-        #     )
-        # else:
-        #     raise NotImplementedError(
-        #         f"pos_embed_type {self.pos_embed_type} not implemented"
-        #     )
 
         # =====================================================================
         # init encoder transformer blocks
@@ -446,9 +429,13 @@ class MultiMAE3D(torch.nn.Module):
         #     else input_patchified_dim
         # )
         for task, output_adapter in self.output_adapters.items():
-            # num_masked_tokens = masked_patches[task].shape[1]
-            task_range = task_ranges[task] if task in task_ranges else None
-            perm_index = perm_indices[task] if task in perm_indices else None
+            # # num_masked_tokens = masked_patches[task].shape[1]
+            if self.apply_pos_embed_to_context: 
+                perm_index = perm_indices 
+                task_range = task_ranges
+            else: 
+                task_range = task_ranges[task] if task in task_ranges else None
+                perm_index = perm_indices[task] if task in perm_indices else None
             if hasattr(output_adapter, 'unetr_use_input'):  
                 perm_index = perm_indices if perm_index is None else perm_index
                 task_range = task_ranges if task_range is None else task_range
@@ -459,9 +446,8 @@ class MultiMAE3D(torch.nn.Module):
                 perm_index,
                 patchified_dim,
                 batch=x,
+                adapter_task=task,
             )
-            # recon_patches = output_patches[:, :num_masked_tokens]
-            # reconstructed_patches[task] = recon_patches
             num_selected_patches = (
                 selected_patches[task].shape[1] if task in selected_patches else 0
             )
@@ -470,6 +456,9 @@ class MultiMAE3D(torch.nn.Module):
                 masked_patches[task] = masked_patches[task][
                     :, :num_masked_patches
                 ]  # remove the patches ignored by the decoder
+
+            task_range = task_ranges[task] if task in task_ranges else None
+            perm_index = perm_indices[task] if task in perm_indices else None
 
             if (
                 return_as_image and output_adapter.visualizable
@@ -561,6 +550,7 @@ def create_multimae(
     # decoder_reconstruct_all_testing: bool = True,
     # use_x_attn_block: bool = True,
     num_drloc_pairs: int = 0,
+    apply_pos_embed_to_context: bool = False, 
     # num_seg_classes: int = 3,
     input_tasks: List[str] = None,
     output_tasks: List[str] = None,
@@ -601,6 +591,7 @@ def create_multimae(
         dirichlet_alpha=dirichlet_alpha,
         leave_one_out=leave_one_out,
         global_img_size=global_img_size, 
+        apply_pos_embed_to_context=apply_pos_embed_to_context, 
         # return_as_image=return_as_image
     )
 

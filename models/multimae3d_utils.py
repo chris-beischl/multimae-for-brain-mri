@@ -83,6 +83,7 @@ def shuffle_patches(
     patch_size: Union[Tuple[int], int],
     permutations: torch.Tensor = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
+    # print("shuffle patches")
     batch_size = patches.shape[0]
     # patch_size = to_3tuple(patch_size)
     num_patches = patches.shape[1]
@@ -98,6 +99,7 @@ def shuffle_patches(
 def unshuffle_patches(
     patches: Union[torch.Tensor, Dict[str, torch.Tensor]] , perm_idx, patch_size: Union[Tuple[int], int] = None
 ) -> Union[torch.Tensor, Dict[str, torch.Tensor]]:
+    # print("unshuffle patches")
     if isinstance(patches, torch.Tensor): 
         batch_size = patches.shape[0]
         # patch_size = to_3tuple(patch_size)
@@ -434,8 +436,11 @@ def get_cropped_pos_embed(pos_embed, crop_start_coords, crop_end_coords):
 def get_batch_pos_embed(batch, pos_embed, pos_embed_type, input_patchified_dim, global_grid_size, patch_size, batch_size):
     if input_patchified_dim != global_grid_size:
         if pos_embed_type == "global_sincos": # global_grid is larger than selfpatchified_dim
+            # print(f"{batch['t1'].shape=}")
             crop_start_patchified = torch.stack([batch["crop_start"][:,i] // patch_size[i] for i in range(3)],dim=-1).long()
             crop_end_patchified = torch.stack([batch["crop_end"][:,i] // patch_size[i] for i in range(3)],dim=-1).long()
+            # print(f"{crop_start_patchified=}")
+            # print(f"{crop_end_patchified=}")
             batch_pos_embed = get_cropped_pos_embed(pos_embed, crop_start_patchified, crop_end_patchified)
             # patchified_dim = None # still will be equal to self.patchified_dim (or has to be)
             patchified_dim = input_patchified_dim # still will be equal to self.patchified_dim (or has to be)

@@ -1,0 +1,14 @@
+defaults: 
+  - ViT-B.yaml
+  - _self_
+  
+model_params:
+  in_channels: 1
+  encoder_pos_embed_type: sincos
+  decoder_pos_embed_type: sincos
+  decoder_depth: 2 
+  decoder_embed_dim: 384
+  decoder_num_heads: 12
+  input_tasks: ['t1', 't1c', 't2', 'fla']
+  attn_type: full
+  global_img_size: [240,240,160]

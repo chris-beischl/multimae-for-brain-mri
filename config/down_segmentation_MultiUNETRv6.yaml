@@ -1,0 +1,35 @@
+defaults:
+  - model: MultiViT-E2
+  - framework_downstream_segmentation-multilabel
+  # - cluster
+  - base_config
+  - _self_
+
+name: MultiUNETR_segmentation_v6
+
+datasets: 
+  combined_image: False
+
+model:
+  model_params: 
+    drop_path_rate: 0.1
+    decoder_depth: 0 
+    attn_type: default
+    decoder_pos_embed_type: sincos
+    apply_pos_embed_to_context: True
+    # decoder_embed_dim: ${model.model_params.embed_dim}
+    decoder_embed_dim: 384
+    output_tasks:
+      - seg:
+        - type: UNETROutputAdapter
+        - out_channels: 3
+        - multimodal: True
+        - unetr_use_input: True
+        - unetr_version: 6
+
+# training: 
+#   monitoring:
+#     # frequency: 1 # monitor every 5 epochs -> also validation frequency
+#     frequency: 1 # monitor every 5 epochs -> also validation frequency
+#   log_images_every_nth_val: 1 
+#   log_metrics_every_nth_val: 1 
