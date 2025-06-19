@@ -2,7 +2,7 @@ defaults:
   - model: MultiViT-B
   - framework_downstream_inpaint
   # - cluster
-  - training: modular_pretraining
+  - training: modular_downstream_inpaint
   - base_config
   - _self_
   # - debug_datasets
@@ -15,10 +15,10 @@ datasets:
 model:
   pretrain_input_adapters: [t1, t1c, t2, fla]
   pretrain_output_adapters: [t1, t1c, t2, fla]
-  only_masked_loss: True
   model_params: 
     drop_path_rate: 0.1
     input_tasks: [t1, t1c, t2, fla, seg]
+    output_tasks: [t1, t1c, t2, fla]
     use_seg_masking: True
     use_dirichlet: False
     mask_ratio: 0.5

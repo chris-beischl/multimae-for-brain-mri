@@ -31,8 +31,8 @@ datasets:
 loader:
   num_workers: 16
   batch_size:
-    train: 16 # per gpu, 19 seems to be the max for 48G
-    test: 16
+    train: 8 # per gpu, 19 seems to be the max for 48G
+    test: 8
   shuffle:
     train: True
     test: False

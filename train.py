@@ -13,7 +13,7 @@ from pytorch_lightning.callbacks import (
 )
 
 from config import Config, load_config_store
-from omegaconf import OmegaConf
+from omegaconf import OmegaConf, open_dict
 from data import get_datasets, get_dataloaders
 from util import init_experiment, wandblogger, init_trainer
 
@@ -61,17 +61,27 @@ def get_downstream_cfg(cfg):
     pretrain_output_adapters = []
     print(f"{pretrain_output_adapters=}")
 
+    downstream_input_adapters  = cfg['model']['model_params']['input_tasks']
     downstream_output_adapters = cfg['model']['model_params']['output_tasks']
+    downstream_use_dirichlet = cfg['model']['model_params'].get('use_dirichlet', None)
+    downstream_use_seg_masking = cfg['model']['model_params'].get('use_seg_masking', None)
+    downstream_mask_ratio = cfg['model']['model_params'].get('mask_ratio', 0.0)
     print(f"{downstream_output_adapters=}")
     cfg['datasets']['combined_image'] = combined_image
     # cfg['model']['pretrain_path'] = f"{pretrain_path}/checkpoints/epoch1199.ckpt"
     cfg['model']['pretrain_input_adapters'] = pretrain_input_adapters
     cfg['model']['pretrain_output_adapters'] = pretrain_output_adapters
     cfg['model']['model_params'] = pretrain_cfg['model']['model_params']
+    cfg['model']['model_params']['input_tasks'] = downstream_input_adapters
     cfg['model']['model_params']['output_tasks'] = downstream_output_adapters
-    cfg['model']['model_params']['mask_ratio'] = 0.0
-    cfg['model']['model_params']['use_dirichlet'] = False
+    cfg['model']['model_params']['mask_ratio'] = downstream_mask_ratio
+    # cfg['model']['model_params']['use_dirichlet'] = False
     cfg['model']['model_params']['img_size'] = downstream_image_size
+    with open_dict(cfg):
+        if downstream_use_dirichlet is not None: 
+            cfg['model']['model_params']['use_dirichlet'] = downstream_use_dirichlet
+        if downstream_use_seg_masking is not None: 
+            cfg['model']['model_params']['use_seg_masking'] = downstream_use_seg_masking
     
 
     return cfg
