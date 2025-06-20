@@ -66,6 +66,7 @@ def get_downstream_cfg(cfg):
     downstream_use_dirichlet = cfg['model']['model_params'].get('use_dirichlet', None)
     downstream_use_seg_masking = cfg['model']['model_params'].get('use_seg_masking', None)
     downstream_mask_ratio = cfg['model']['model_params'].get('mask_ratio', 0.0)
+    downstream_decoder_pos_embed_type = cfg['model']['model_params']['decoder_pos_embed_type'] 
     print(f"{downstream_output_adapters=}")
     cfg['datasets']['combined_image'] = combined_image
     # cfg['model']['pretrain_path'] = f"{pretrain_path}/checkpoints/epoch1199.ckpt"
@@ -75,6 +76,7 @@ def get_downstream_cfg(cfg):
     cfg['model']['model_params']['input_tasks'] = downstream_input_adapters
     cfg['model']['model_params']['output_tasks'] = downstream_output_adapters
     cfg['model']['model_params']['mask_ratio'] = downstream_mask_ratio
+    cfg['model']['model_params']['decoder_pos_embed_type'] = downstream_decoder_pos_embed_type 
     # cfg['model']['model_params']['use_dirichlet'] = False
     cfg['model']['model_params']['img_size'] = downstream_image_size
     with open_dict(cfg):

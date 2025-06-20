@@ -189,6 +189,13 @@ if __name__ == "__main__":
         default=False,
     )
     parser.add_argument(
+        "--sliding-window-overlap",
+        required=False,
+        help="Activate sliding window evaluation.",
+        default=0.0,
+        type=float,
+    )
+    parser.add_argument(
         "--num-workers",
         "-w",
         type=int,
@@ -208,6 +215,7 @@ if __name__ == "__main__":
     exclude_type = args.exclude_type
     n_gpus = args.gpus
     sliding_window = args.sliding_window
+    sliding_window_overlap = args.sliding_window_overlap
     n_workers = args.num_workers
 
     # strip .ckpt
@@ -228,6 +236,7 @@ if __name__ == "__main__":
     print(f"{'Test Path:':<{indent}}{test_path}")
     print(f"{'Data Config Name:':<{indent}}{data_cfg}")
     print(f"{'Use Sliding Window:':<{indent}}{sliding_window}")
+    print(f"{'SW Overlap:':<{indent}}{sliding_window_overlap}")
     print(f"{'Exclude Tasks:':<{indent}}{exclude}")
     print(f"{'Exclude Type:':<{indent}}{exclude_type}")
     print(f"{'Number of GPUs:':<{indent}}{n_gpus}")
@@ -257,7 +266,7 @@ if __name__ == "__main__":
                     "input_tasks": input_tasks,
                     "output_tasks": output_tasks,
                     "patch_size": img_size,
-                    "overlap": 0.0,
+                    "overlap": sliding_window_overlap,
                     "offset": 0,
                     "device": "cuda",
                 }

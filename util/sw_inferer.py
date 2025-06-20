@@ -131,12 +131,18 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             seg = batch[self.seg_type]
             img = torch.cat([img, seg], dim=1)
 
-        seg_merged_shape = (img.shape[0], self.seg_channels) + img.shape[-3:] 
-        merged_shape = (img.shape[0], img_channels) + img.shape[-3:]
+        # seg_merged_shape = (img.shape[0], self.seg_channels) + img.shape[-3:] 
+        # print(f"{seg_merged_shape=}")
+        # merged_shape = (img.shape[0], img_channels) + img.shape[-3:]
 
         outputs = []
         locations = []
         split_patches = []
+        padded_shape = self.splitter.get_padded_shape(img)
+        seg_cropped_shape = (img.shape[0], self.seg_channels) + img.shape[-3:] 
+        seg_merged_shape = (img.shape[0], self.seg_channels) + padded_shape
+        cropped_shape = (img.shape[0], img_channels) + padded_shape
+        merged_shape = (img.shape[0], img_channels) + img.shape[-3:]
         for x, loc in self.splitter(img):
             if isinstance(self.patch_size, int):
                 crop_end = tuple([d + self.patch_size for d in list(loc)])
@@ -166,6 +172,7 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             if "images" not in batch: 
                 split_batch = self.split_imgs(split_batch)
             
+            print(f"{split_batch['t1'].shape=}")
             outputs.append(
                 # predictor.infer(split_batch)
                 predictor.forward(
@@ -185,12 +192,14 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             sel_merger = AvgMerger(
                 merged_shape=seg_merged_shape if task==self.seg_type else merged_shape,
                 cropped_shape=seg_merged_shape if task==self.seg_type else merged_shape,
+                # cropped_shape=seg_cropped_shape if task==self.seg_type else cropped_shape,
                 device=self.device,
             )
             for idx, output in enumerate(outputs):
                 # print(output['selected_patches'].keys())
                 location = locations[idx]
                 sel_values = output["selected_patches"][task]
+                print(f"{sel_values.shape=}, {location=}")
                 sel_merger.aggregate(sel_values, location)
             sel_task = sel_merger.get_values()
             sel_merger.finalize()

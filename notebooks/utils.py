@@ -195,7 +195,7 @@ def visualize(
                 f"Batch has {batch['images'].shape[1]} images, but input_tasks is {input_tasks}"
             )
     select_uses_images = ('images' in pred['selected_patches'].keys()) if pred is not None else False 
-    pred_uses_images = ('images' in pred['reconstructed_patches'].keys()) if pred is not None else False 
+    pred_uses_images = ('images' in pred[reconstructed_name].keys()) if pred is not None else False 
     # if has_pred and 'images' in pred['selected_patches'].keys(): 
     #     pred_uses_images = True
     #     if output_tasks is None or len(output_tasks) != pred['selected_patches']['images'].shape[-4]:

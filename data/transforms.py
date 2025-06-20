@@ -3,6 +3,7 @@ import cc3d
 import numpy as np
 import torch.nn.functional as F
 from pathlib import Path
+import random
 from torch import ( 
     Tensor,
     load as torch_load, 
@@ -530,7 +531,8 @@ class ZeroOutChanneld(MapTransform):
         self.channel_idx = [channel_idx] if isinstance(channel_idx, int) else channel_idx
         self.value = value
 
-    def __call__(self, data):
+    def __call__(self, data, channel_idx = None):
+        channel_idx = self.channel_idx if channel_idx is None else channel_idx
         d = dict(data)
         for key in self.keys:
             if key not in d: 
@@ -539,9 +541,25 @@ class ZeroOutChanneld(MapTransform):
                 else: 
                     raise KeyError(f"Specified key '{key}' not found in data.") 
             img = d[key]
-            if img.shape[0] <= max(self.channel_idx):
-                raise ValueError(f"Channel index {self.channel_idx} out of bounds for image with shape {img.shape}")
-            for channel_idx in self.channel_idx: 
+            if img.shape[0] <= max(channel_idx):
+                raise ValueError(f"Channel index {channel_idx} out of bounds for image with shape {img.shape}")
+            for channel_idx in channel_idx: 
                 img[channel_idx] = self.value
             d[key] = img
+        return d
+
+class RandZeroOutChanneld(ZeroOutChanneld): 
+    def __init__(self, keys, channels: list, allow_missing_keys = False, value = 0, prob: float = 0.5):
+        self.channels = channels
+        self.prob = prob
+        super().__init__(keys=keys, allow_missing_keys=allow_missing_keys, channel_idx=None, value=value)
+
+    def __call__(self, data): 
+        if random.random() > self.prob: 
+            return data
+         
+        channel_idx = random.randint(0, len(self.channels) - 1)    
+        loo_task = self.channels[channel_idx]
+        d = super()(data, channel_idx)
+        d['loo_task'] = loo_task
         return d
