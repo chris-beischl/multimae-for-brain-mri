@@ -20,12 +20,12 @@ datasets:
   cached_dataset: False
   use_orientation_transform: False
   # train_paths_json: ./datasets/glioma_train_paths.json 
-  # train_paths_json: ./datasets/paths_no_postop_train.json
-  # val_paths_json: ./datasets/paths_no_aurora_val.json
-  # test_paths_json: ./datasets/paths_no_aurora_test.json  #./datasets/brats_paths_train.json 
-  train_paths_json: ./datasets/paths_no_postop_for_crop_train.json
-  val_paths_json: ./datasets/paths_no_aurora_for_crop_val.json
-  test_paths_json: ./datasets/paths_no_aurora_for_crop_test.json  #./datasets/brats_paths_train.json 
+  train_paths_json: ./datasets/paths_no_postop_train.json
+  val_paths_json: ./datasets/paths_no_aurora_val.json
+  test_paths_json: ./datasets/paths_no_aurora_test.json  #./datasets/brats_paths_train.json 
+  # train_paths_json: ./datasets/paths_no_postop_for_crop_train.json
+  # val_paths_json: ./datasets/paths_no_aurora_for_crop_val.json
+  # test_paths_json: ./datasets/paths_no_aurora_for_crop_test.json  #./datasets/brats_paths_train.json 
 
   # train_paths_json: ./datasets/bratsmets_mini_paths.json
   # val_paths_json: ./datasets/bratsmets_mini_paths.json
