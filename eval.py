@@ -250,8 +250,18 @@ if __name__ == "__main__":
     seg_type = cfg.datasets.get("seg_type", "seg")
     input_tasks = cfg.model.model_params.get("input_tasks")
     output_tasks = cfg.model.model_params.get("output_tasks")
-    seg_channels = cfg.model.model_params.get("num_seg_classes", 1)
+    seg_channels = cfg.model.model_params.get("num_seg_classes", 3)
     img_size = cfg.model.model_params.get("img_size")
+
+    new_output_tasks = [] 
+    for i, task in enumerate(output_tasks): 
+        if isinstance(task, str): 
+            new_output_tasks.append(task)
+        else: 
+            new_output_tasks.append(list(task.keys())[0])
+    output_tasks = new_output_tasks
+
+
 
     # ensure no masking is applied:
     cfg.model.model_params.mask_ratio = 0.0

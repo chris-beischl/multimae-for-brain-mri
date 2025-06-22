@@ -141,8 +141,13 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
         padded_shape = self.splitter.get_padded_shape(img)
         seg_cropped_shape = (img.shape[0], self.seg_channels) + img.shape[-3:] 
         seg_merged_shape = (img.shape[0], self.seg_channels) + padded_shape
-        cropped_shape = (img.shape[0], img_channels) + padded_shape
-        merged_shape = (img.shape[0], img_channels) + img.shape[-3:]
+        cropped_shape = (img.shape[0], img_channels) + img.shape[-3:]
+        merged_shape = (img.shape[0], img_channels) + padded_shape
+        # print(f"{seg_merged_shape=}")
+        # print(f"{seg_cropped_shape=}")
+        # print(f"{merged_shape=}")
+        # print(f"{cropped_shape=}")
+        
         for x, loc in self.splitter(img):
             if isinstance(self.patch_size, int):
                 crop_end = tuple([d + self.patch_size for d in list(loc)])
@@ -166,40 +171,39 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
                 "crop_start": images_crop_start,
                 "crop_end": images_crop_end,
             }
+            # print(f"{split_batch['images'].shape=}") 
             if self.seg_type in self.input_tasks: 
             # if self.seg_type in batch: 
                 split_batch = self.split_seg_from_imgs(split_batch)
             if "images" not in batch: 
                 split_batch = self.split_imgs(split_batch)
             
-            print(f"{split_batch['t1'].shape=}")
             outputs.append(
                 # predictor.infer(split_batch)
                 predictor.forward(
                     split_batch, return_as_image=True, return_as_dict=True
                 )
             )
+            # print(f"{outputs[-1]['reconstructed_patches']['seg'].shape=}")
             locations.append(loc)
             if self.return_patches: 
                 split_patches.append(split_batch)
             
-
-        # TODO: implement merging
         reconstructed_image = {}
         selected_patches = {}
         
         for task in self.input_tasks:
             sel_merger = AvgMerger(
                 merged_shape=seg_merged_shape if task==self.seg_type else merged_shape,
-                cropped_shape=seg_merged_shape if task==self.seg_type else merged_shape,
-                # cropped_shape=seg_cropped_shape if task==self.seg_type else cropped_shape,
+                # cropped_shape=seg_merged_shape if task==self.seg_type else merged_shape,
+                cropped_shape=seg_cropped_shape if task==self.seg_type else cropped_shape,
                 device=self.device,
             )
             for idx, output in enumerate(outputs):
                 # print(output['selected_patches'].keys())
                 location = locations[idx]
                 sel_values = output["selected_patches"][task]
-                print(f"{sel_values.shape=}, {location=}")
+                # print(f"{sel_values.shape=}, {location=}")
                 sel_merger.aggregate(sel_values, location)
             sel_task = sel_merger.get_values()
             sel_merger.finalize()
@@ -209,8 +213,11 @@ class MultiMAESlidingWindowInferer(SlidingWindowInferer):
             task_n_output_channels = outputs[0]["reconstructed_patches"][task].shape[-4] 
             task_output_shape = (merged_shape[0], task_n_output_channels) + merged_shape[-3:]
             recon_merger = AvgMerger(
-                merged_shape=task_output_shape,
-                cropped_shape=task_output_shape,
+                merged_shape=seg_merged_shape if task==self.seg_type else merged_shape,
+                # cropped_shape=seg_merged_shape if task==self.seg_type else merged_shape,
+                cropped_shape=seg_cropped_shape if task==self.seg_type else cropped_shape,
+                # merged_shape=task_output_shape,
+                # cropped_shape=task_output_shape,
                 # merged_shape=merged_shape,
                 # cropped_shape=merged_shape,
                 device=self.device,

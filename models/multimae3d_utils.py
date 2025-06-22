@@ -434,6 +434,9 @@ def get_cropped_pos_embed(pos_embed, crop_start_coords, crop_end_coords):
 
 
 def get_batch_pos_embed(batch, pos_embed, pos_embed_type, input_patchified_dim, global_grid_size, patch_size, batch_size):
+    # print(f"{global_grid_size=}")
+    # print(f"{input_patchified_dim=}")
+    # print(f"{pos_embed_type=}")
     if input_patchified_dim != global_grid_size:
         if pos_embed_type == "global_sincos": # global_grid is larger than selfpatchified_dim
             # print(f"{batch['t1'].shape=}")

@@ -232,9 +232,10 @@ class MultiMAESegmentationModule(TaskModule):
         task = self.task
 
         selected_patches = outputs["selected_patches"]
-        masked_patches = outputs["masked_patches"]
-        perm_indices = outputs["perm_indices"]
-        reconstructed_patches = outputs["reconstructed_patches"]
+        # if we apply sliding window inference, there are no 
+        masked_patches = outputs["masked_patches"] if 'masked_patches' in outputs else None
+        perm_indices = outputs["perm_indices"] if 'perm_indices' in outputs else None
+        reconstructed_patches = outputs["reconstructed_image"] if 'reconstructed_image' in outputs else outputs["reconstructed_patches"]
         reconstructed = reconstructed_patches[task]
 
         # if task in selected_patches, its an autoencoder application of segmentaiton
