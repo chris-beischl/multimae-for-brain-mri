@@ -39,6 +39,7 @@ config/*.yaml
 !config/linear.yaml
 !config/down_*.yaml
 !config/pretrain_*.yaml
+!config/dataloader*.yaml
 .hydra/
 *.log
 *.pt
