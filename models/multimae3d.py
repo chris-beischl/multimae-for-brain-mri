@@ -3,6 +3,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from typing import Union, List, Tuple, Dict, Optional
+import copy
 
 import torch
 import torch.nn as nn
@@ -75,6 +76,7 @@ class MultiMAE3D(torch.nn.Module):
         token_aggregation: str = None,
         eval_masking: bool = True,
         apply_pos_embed_to_context: bool = False,  
+        deep_copy_batch: bool = False, 
         # return_as_image: bool = False,
         *args,
         **kwargs,
@@ -94,7 +96,6 @@ class MultiMAE3D(torch.nn.Module):
 
         # =====================================================================
         # store additional parameters here:
-        self.apply_pos_embed_to_context = apply_pos_embed_to_context 
         self.img_size = to_3tuple(img_size)
         self.patch_size = to_3tuple(patch_size)
         self.num_global_tokens = num_global_tokens
@@ -116,6 +117,7 @@ class MultiMAE3D(torch.nn.Module):
         # if not None, any task in batch with 100% masking will be replaced by this value
         self.full_masked_val = None
         self.apply_pos_embed_to_context = apply_pos_embed_to_context
+        self.deep_copy_batch = deep_copy_batch
 
         self.patchified_dim = calc_patchified_dim(self.img_size, self.patch_size)
         self.num_patches = (
@@ -252,6 +254,7 @@ class MultiMAE3D(torch.nn.Module):
         only_encode: bool = False,
         token_aggregation: str = None,
         use_seg_masking: bool = None,
+        deep_copy_batch: bool = None, 
     ):
         # 1. Patchify input for each task
         # 2. Mask patches for each task (store perm and mask for each task)
@@ -264,6 +267,11 @@ class MultiMAE3D(torch.nn.Module):
         #
         # Possible return values:
         # all outputs, all patches, sel_indices, mask_indices, perm_indices
+
+        # UNETR requires deep copy of input batch for leave-one-out reconstruction
+        deep_copy_batch = self.deep_copy_batch if deep_copy_batch is None else deep_copy_batch
+        if deep_copy_batch: 
+            x = copy.deepcopy(x)
 
         # selected_patches, masked_patches, selected_pos_emb and masked_pos_emb are shuffled!
         selected_patches = {}
@@ -306,7 +314,7 @@ class MultiMAE3D(torch.nn.Module):
         else:
             mask_mode = "uniform"
         input_tasks = [task for task in self.input_adapters]
-        selected_patches, masked_patches, perm_indices = mask_data(
+        selected_patches, masked_patches, perm_indices, mask_ratio, leave_one_out_task = mask_data(
             batch=x,
             tasks=input_tasks,
             mask_ratio=mask_ratio, 
@@ -316,6 +324,7 @@ class MultiMAE3D(torch.nn.Module):
             dirichlet_alpha=dirichlet_alpha,
             permutations=permutations,
         )
+        # print(f"{mask_ratio=}")
 
         for task in self.input_adapters:
             selected_shuffled_patches = selected_patches[task]
@@ -326,14 +335,12 @@ class MultiMAE3D(torch.nn.Module):
                 image_tasks = ['t1', 't1c', 't2', 'fla']
                 for mask_task, val in mask_ratio.items(): 
                     if task == mask_task and val == 1.0: 
-                        # selected_shuffled_patches = torch.zeros_like(selected_shuffled_patches)
                         selected_shuffled_patches = torch.full_like(selected_shuffled_patches, self.full_masked_val)
-                        # print(f"setting task {mask_task} to {self.full_masked_val}")
+                        x[task] = torch.full_like(x[task], self.full_masked_val) 
                     if task == 'images' and val == 1.0 and mask_task in image_tasks: 
                         channel_idx = image_tasks.index(mask_task)
-                        # print(f"setting channel {channel_idx} of 'images' to {self.full_masked_val}")
-                        # print(channel_idx)
                         selected_shuffled_patches[:, :, channel_idx] = self.full_masked_val
+                        x['images'][:, channel_idx] = torch.full_like(x['images'][:, channel_idx], self.full_masked_val) 
                             
             perm_idx = perm_indices[task]
             batch_size = selected_shuffled_patches.shape[0]

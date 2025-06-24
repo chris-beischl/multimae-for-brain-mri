@@ -193,7 +193,7 @@ def mask_data(
     if mode == "seg": 
         return mask_from_seg(batch, tasks, patch_size, mask_ratio=mask_ratio)
     
-    mask_ratio = get_mask_ratio(tasks, mask_ratio, mode, leave_one_out, dirichlet_alpha)
+    mask_ratio, leave_one_out_task = get_mask_ratio(tasks, mask_ratio, mode, leave_one_out, dirichlet_alpha)
 
     # patchifly input: 
     perm_indices = {}
@@ -224,7 +224,7 @@ def mask_data(
         masked_shuffled_patches = patches_shuffled[:, num_selected_patches:]
         masked_patches[task] = masked_shuffled_patches
         
-    return selected_patches, masked_patches, perm_indices
+    return selected_patches, masked_patches, perm_indices, mask_ratio, leave_one_out_task
         
     
 def get_mask_ratio(
@@ -241,18 +241,27 @@ def get_mask_ratio(
     # if leave-one-out is active, masking ratio of the remaining tasks
     # must be adjusted to keep overall masking ratio the same
     n_tasks = len(tasks)
-    if leave_one_out:
-        mask_ratio = (mask_ratio * n_tasks - 1.0) / (n_tasks - 1)
-        leave_one_out_task = sample_random_key(tasks)
-    else:
-        leave_one_out_task = None
+    if n_tasks == 1 and tasks[0] == 'images' and leave_one_out: 
+        # print(n_tasks)
+        # TODO: add case if not all tasks are part of the input stack
+        leave_one_out_task = sample_random_key(['t1', 't1c', 't2', 'fla'])
+        if mask_ratio > 0: 
+            mask_ratio = max(0.25, ((4 * mask_ratio - 1)/3))
+        tasks = ['t1', 't1c', 't2', 'fla', 'images']
+    else: 
+        if leave_one_out:
+            if mask_ratio > 0: 
+                mask_ratio = (mask_ratio * n_tasks - 1.0) / (n_tasks - 1)
+            leave_one_out_task = sample_random_key(tasks)
+        else:
+            leave_one_out_task = None
 
     # Uniform masking:
     # each task is masked with the same ratio (except for leave_one_out if specified)
     if mode == "uniform":
         return {
             task: mask_ratio if task != leave_one_out_task else 1.0 for task in tasks
-        }
+        }, leave_one_out_task
     # Dirichlet masking:
     # this masking only works if mask_ratio >= 1.0 - 1.0 / len(selected_keys)
     # otherwise dirichlet could oversample one task. 
@@ -269,7 +278,7 @@ def get_mask_ratio(
         }
         if leave_one_out_task:
             mask_ratio[leave_one_out_task] = 1.0
-        return mask_ratio
+        return mask_ratio, leave_one_out_task
     else:
         raise NotImplementedError
 

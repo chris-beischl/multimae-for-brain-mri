@@ -225,7 +225,7 @@ def visualize(
                 t for t in output_tasks if t in pred[reconstructed_name].keys()
             ]
         input_tasks = ["t1", "t1c", "t2", "fla", "seg"] if input_tasks is None else input_tasks
-        input_tasks = [t for t in input_tasks if t in pred["selected_patches"].keys()] if not pred_uses_images else input_tasks
+        input_tasks = [t for t in input_tasks if t in pred["selected_patches"].keys()] if not select_uses_images else input_tasks
     else:
         output_tasks = []
     
@@ -321,7 +321,7 @@ def visualize(
                 if mode == "vertical"
                 else axs[1 * has_batch, i]
             )
-            if pred_uses_images:
+            if select_uses_images:
                 img = pred["selected_patches"]['images'][sample_idx, input_tasks.index(task)][None, ...]
                 # img = batch['images'][sample_idx, input_tasks.index(task), ...]
             else: 

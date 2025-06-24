@@ -357,6 +357,7 @@ if __name__ == "__main__":
                 test_loader=test_loader,
             )
     elif exclude_type == "multi":
+        print(f"{f' exclude {exclude} ':=^80}")
         test_loader = get_test_loader(
             cfg, data_cfg, batch_size, mask_tasks=exclude_type
         )
