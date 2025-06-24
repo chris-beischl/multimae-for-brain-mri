@@ -4,7 +4,7 @@ defaults:
   - shape_transforms: norm_rand_posnegcrop_multilabel
   - base_config
   - _self_
-  # - cluster
+  - cluster
 
 name: down_segmentation-multilabel_LOO
 
