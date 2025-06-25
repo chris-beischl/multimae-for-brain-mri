@@ -236,7 +236,7 @@ def get_mask_ratio(
 ):
     # if mask_ratio is a dictionary, it's values will be used directly
     if isinstance(mask_ratio, dict) or isinstance(mask_ratio, DictConfig):
-        return mask_ratio
+        return mask_ratio, None
 
     # if leave-one-out is active, masking ratio of the remaining tasks
     # must be adjusted to keep overall masking ratio the same
