@@ -1,0 +1,15 @@
+defaults:
+  - model: MultiViT-E
+  - framework_downstream_classification_gbm_vs_mets_v4
+  # - cluster
+  - base_config
+  - _self_
+
+name: MultiViT_gbm-vs-mets
+
+datasets: 
+  combined_image: False
+
+model:
+  model_params: 
+    drop_path_rate: 0.1

@@ -1,0 +1,15 @@
+ScaleIntensityRangePercentilesd: 
+  keys: "images"
+  lower: 0.5
+  upper: 99.5
+  b_min: -1 
+  b_max: 1
+  clip: True
+  relative: False
+  channel_wise: True
+RandShiftIntensityd: 
+  allow_missing_keys: True
+  keys: ["images"]
+  offsets: 0.1
+  channel_wise: True
+  prob: 0.5

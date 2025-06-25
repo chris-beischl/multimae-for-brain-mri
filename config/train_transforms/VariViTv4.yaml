@@ -1,0 +1,34 @@
+RandAffined: 
+  prob: 0.5
+  keys: ["images", "seg", "synthseg", "synthseg_coarse"]
+  allow_missing_keys: True
+  mode: ['trilinear', 'nearest', 'nearest', 'nearest']
+  rotate_range: 0.174533  # 10 degrees 
+  scale_range: 0.1
+RandGaussianSmoothd: 
+  prob: 0.5
+  # prob: 1.0
+  keys: ["images"]
+  allow_missing_keys: True
+  sigma_x: [0.0, 1.5]
+  sigma_y: [0.0, 1.5]
+  sigma_z: [0.0, 1.5]
+RandGaussianNoised: 
+  prob: 0.5
+  # prob: 1.0
+  keys: ["images"]
+  allow_missing_keys: True
+  std: 30.0
+RandAdjustContrastd: 
+  prob: 0.5
+# prob: 1.0
+  keys: ["images"]
+  allow_missing_keys: True
+  # gamma: [0.5, 1.5]
+  gamma: [0.5, 2.0]
+# RandShiftIntensityd: 
+#   allow_missing_keys: True
+#   keys: ["images"]
+#   offsets: 100.0
+#   channel_wise: True
+#   prob: 1.0
