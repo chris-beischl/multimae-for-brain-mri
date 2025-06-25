@@ -5,7 +5,7 @@ defaults:
   - base_config
   - _self_
 
-name: MultiViT_gbm-vs-mets
+name: MultiViT_gbm-vs-mets_v4
 
 datasets: 
   combined_image: False

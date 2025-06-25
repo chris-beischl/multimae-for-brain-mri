@@ -1,12 +1,12 @@
 defaults:
   - train_transforms: VariViTv4
-  - norm_transforms: scale_intensity_-1_1_intensity_shift.yaml
+  - norm_transforms: scale_intensity_-1_1.yaml
   - shape_transforms: center
   - base_config
   - _self_
-  # - cluster
+  - cluster
 
-name: down_gbm-vs-mets
+name: down_gbm-vs-mets_v4
 
 general: 
   train: True  
@@ -54,6 +54,7 @@ model:
       - label:
         - type: LinearOutputAdapter
         - num_classes: 2
+        - token_aggregation: mean
 
 training: 
   num_epochs: 100
