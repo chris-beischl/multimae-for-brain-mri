@@ -112,6 +112,8 @@ def test(base, exclude, test_path, checkpoint_name, sliding_window, test_loader)
             mask_ratio[e] = 1.0
 
     base.model.full_masked_val = -1 
+    base.model.leave_one_out = False
+    base.model.deep_copy_batch = True 
 
     print(f"{mask_ratio=}")
     base.model.mask_ratio = mask_ratio
@@ -124,7 +126,6 @@ def test(base, exclude, test_path, checkpoint_name, sliding_window, test_loader)
     results_file = test_path.joinpath(filename)
     print(f"Saving results at {results_file}")
     pd.DataFrame(base.test_results).to_csv(results_file)
-
 
 if __name__ == "__main__":
     # argparse: experiment path and checkpoint file:

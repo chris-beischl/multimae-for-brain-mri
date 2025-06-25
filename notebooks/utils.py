@@ -405,9 +405,9 @@ def load_test_results(path, checkpoint_name):
         if file.is_file() and file.suffix == '.csv': 
             with open(file, 'r') as f: 
                 results[file.parts[-1][:-4]] = pd.read_csv(f, delimiter=',')
-    print(f"loaded following files:")
-    for name in results: 
-        print(f"- {name}")
+    # print(f"loaded following files:")
+    # for name in results: 
+    #     print(f"- {name}")
     return results
 
 def get_loo_metrics(results, input_tasks, metrics): 
