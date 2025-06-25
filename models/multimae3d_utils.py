@@ -175,7 +175,7 @@ def mask_from_seg(batch, tasks, patch_size, mask_ratio = None):
             selected_patches[task] = selected_shuffled_patches
             masked_patches[task] = masked_shuffled_patches
     
-    return selected_patches, masked_patches, perm_indices
+    return selected_patches, masked_patches, perm_indices, mask_ratio, None
 
 def mask_data(
     batch,
