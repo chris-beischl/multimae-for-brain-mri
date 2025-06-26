@@ -1,0 +1,25 @@
+defaults: 
+  - MultiViT-E3
+  - _self_
+
+model_params:  
+  mask_ratio: 0.75 # equal for all modalities
+  use_dirichlet: True
+  decoder_reconstruct_rate: 1.0
+  use_x_attn_block: False
+  attn_type: default
+  encoder_pos_embed_type: sincos
+  decoder_pos_embed_type: sincos
+  output_tasks:
+    - t1: 
+        - type: SpatialOutputAdapter
+        - out_channels: 1
+    - t1c: 
+        - type: SpatialOutputAdapter
+        - out_channels: 1
+    - t2: 
+        - type: SpatialOutputAdapter
+        - out_channels: 1
+    - fla: 
+        - type: SpatialOutputAdapter
+        - out_channels: 1

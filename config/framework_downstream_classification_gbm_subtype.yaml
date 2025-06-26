@@ -19,9 +19,12 @@ general:
   training_type: modular
 
 datasets:
-  train_paths_json: ./datasets/paths_no_postop_train.json
-  val_paths_json: ./datasets/paths_no_aurora_val.json
-  test_paths_json: ./datasets/paths_no_aurora_test.json
+  # train_paths_json: ./datasets/paths_no_postop_train.json
+  # val_paths_json: ./datasets/paths_no_aurora_val.json
+  # test_paths_json: ./datasets/paths_no_aurora_test.json
+  train_paths_json: ./datasets/paths_balanced_train.json
+  val_paths_json: ./datasets/paths_balanced_val.json
+  test_paths_json: ./datasets/paths_balanced_test.json
   sequences_to_use: [t1, t1c, t2, fla]
   label_csv: ./datasets/labels_all.csv
   balanced_oversample: max

@@ -1,0 +1,10 @@
+defaults:
+  - framework_pretrain
+  - model: MultiMAE-E3
+  - training: modular_pretraining
+  - _self_
+
+name: pretrain_MultiMAE-E3
+
+datasets:
+  combined_image: False
