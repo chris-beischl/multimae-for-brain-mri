@@ -4,7 +4,7 @@ defaults:
   - shape_transforms: norm_center
   - base_config
   - _self_
-  # - cluster
+  - cluster
 
 name: pretrain
 
