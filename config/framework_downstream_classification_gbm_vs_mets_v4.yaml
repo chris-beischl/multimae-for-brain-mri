@@ -62,6 +62,7 @@ training:
   grad_acc_steps: 1
   ckpt_frequency: 25
   monitoring:
+    monitor: val/mcc/label
     # frequency: 1 # monitor every 5 epochs -> also validation frequency
     frequency: 1 # monitor every 5 epochs -> also validation frequency
   log_images_every_nth_val: 1000 # not logging images for non-generative tasks
