@@ -21,9 +21,9 @@ general:
 datasets:
   cached_dataset: False
   use_orientation_transform: False
-  train_paths_json: ./datasets/paths_all_train.json 
-  val_paths_json: ./datasets/paths_all_val.json 
-  test_paths_json: ./datasets/paths_all_test.json  
+  train_paths_json: ./datasets/paths_balanced_train.json
+  val_paths_json: ./datasets/paths_balanced_val.json
+  test_paths_json: ./datasets/paths_balanced_test.json
   sequences_to_use: [t1, t1c, t2, fla, seg]
   label_csv: ./datasets/labels_all.csv
   combined_image: False
