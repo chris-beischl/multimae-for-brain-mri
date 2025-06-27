@@ -1,11 +1,9 @@
 defaults:
   - model: MultiViT-E2
   - framework_downstream_inpaint
-  # - cluster
   - training: modular_downstream_inpaint
   - base_config
   - _self_
-  # - debug_datasets
 
 name: MultiViT-inpaint
 

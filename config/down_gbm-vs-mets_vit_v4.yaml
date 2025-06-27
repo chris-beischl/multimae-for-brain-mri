@@ -1,7 +1,6 @@
 defaults:
   - model: ViT-B
   - framework_downstream_classification_gbm_vs_mets_v4
-  # - cluster
   - base_config
   - _self_
 

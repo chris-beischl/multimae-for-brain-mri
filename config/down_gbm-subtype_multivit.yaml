@@ -1,7 +1,6 @@
 defaults:
   - model: MultiViT-E
   - framework_downstream_classification_gbm_subtype
-  # - cluster
   - base_config
   - _self_
 

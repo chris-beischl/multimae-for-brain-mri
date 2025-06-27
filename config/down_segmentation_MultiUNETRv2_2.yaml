@@ -1,7 +1,6 @@
 defaults:
   - model: MultiViT-E2
   - framework_downstream_segmentation-multilabel
-  # - cluster
   - base_config
   - _self_
   - debug_datasets

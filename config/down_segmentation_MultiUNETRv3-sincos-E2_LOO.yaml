@@ -1,10 +1,8 @@
 defaults:
   - model: MultiViT-E2
   - framework_downstream_segmentation-multilabel_LOO
-  # - cluster
   - base_config
   - _self_
-  # - debug_datasets
 
 name: MultiUNETRv3-sincos_LOO_segmentation
 

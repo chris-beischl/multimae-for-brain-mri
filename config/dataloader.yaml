@@ -16,25 +16,11 @@ general:
 datasets:
   cached_dataset: False
   use_orientation_transform: False
-  # train_paths_json: ./datasets/glioma_train_paths.json 
-  train_paths_json: ./datasets/paths_no_postop_train.json
-  val_paths_json: ./datasets/paths_no_aurora_val.json
-  test_paths_json: ./datasets/paths_no_aurora_test.json  #./datasets/brats_paths_train.json 
-  # train_paths_json: ./datasets/paths_no_postop_for_crop_train.json
-  # val_paths_json: ./datasets/paths_no_aurora_for_crop_val.json
-  # test_paths_json: ./datasets/paths_no_aurora_for_crop_test.json  #./datasets/brats_paths_train.json 
-  # train_paths_json: ./datasets/bratsmets_mini_paths.json
-  # val_paths_json: ./datasets/bratsmets_mini_paths.json
-  # test_paths_json: ./datasets/bratsmets_mini_paths.json  #./datasets/brats_paths_train.json 
+  train_paths_json: ./datasets/paths_balanced_train.json
+  val_paths_json: ./datasets/paths_balanced_val.json
+  test_paths_json: ./datasets/paths_balanced_test.json
   sequences_to_use: [t1, t1c, t2, fla, seg]
-  # disease_book: ./datasets/disease_book.json
-  # disease_order: ./datasets/glioma_vs_metastasis_disease_order.json
   label_csv: ./datasets/labels_all.csv
-  # seg_type: synthseg_coarse
-  # combined_seg: True
-  # combined_seg_key: synthseg_coarse
-  # combined_seg_shift: 60
-  # label_name: disease
 
 transforms:
   train:

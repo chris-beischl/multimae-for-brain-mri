@@ -1,8 +1,6 @@
 defaults:
   - model: MultiViT-E
   - framework_downstream_segmentation-setr-multilabel
-  # - cluster
-  # - linear
   - base_config
   - _self_
 
