@@ -1,5 +1,5 @@
 defaults:
-  - model: MultiViT-E
+  - model: MultiViT-E3
   - framework_downstream_classification_gbm_vs_mets_v4
   - base_config
   - _self_

@@ -1,0 +1,18 @@
+defaults:
+  - model: MultiViT-E3
+  - framework_downstream_classification_gbm_subtype_v4
+  - base_config
+  - _self_
+
+name: MultiViT_gbm-subtype_v4
+
+datasets: 
+  combined_image: False
+
+model:
+  model_params: 
+    drop_path_rate: 0.1
+    # output_tasks:
+    #   - label:
+    #     - type: LinearOutputAdapter
+    #     - num_classes: 3
