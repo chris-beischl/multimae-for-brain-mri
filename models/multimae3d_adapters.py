@@ -1630,6 +1630,7 @@ class LinearOutputAdapter(nn.Module):
 
         # binary classification is done with 1 class, not 2 classes
         self.num_classes = 1 if num_classes == 2 else num_classes
+        # self.num_classes = num_classes
         self.enc_embed_dim = enc_embed_dim
         self.norm_layer = norm_layer
         self.init_scale = init_scale  # copied from MultiMAE code

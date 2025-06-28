@@ -51,6 +51,7 @@ datasets/preprocessed/*
 recovered_files/
 notebooks/eval_results/*.csv
 *.sh
+!scripts/*/*.sh
 !sbatch_train.sh
 !sbatch_eval.sh
 *.out
