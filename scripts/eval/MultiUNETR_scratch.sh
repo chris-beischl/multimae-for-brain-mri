@@ -1,12 +1,14 @@
 #!/bin/sh
 
 #SBATCH --job-name=eval_MultiUNETR_scratch
-#SBATCH --output=/vol/miltank/projects/bratsmets/multimae_project/logs/MultiUNETRv3-sincos_segmentation/qtngg6ib/eval.out  # Standard output of the script (Can be absolute or relative path). %A adds the job id to the file name so you can launch the same script multiple times and get different logging files
-#SBATCH --error=/vol/miltank/projects/bratsmets/multimae_project/logs/MultiUNETRv3-sincos_segmentation/qtngg6ib/eval.err  # Standard error of the script
+#SBATCH --output=/vol/miltank/projects/bratsmets/multimae_project/logs/MultiUNETRv3-sincos_segmentation/qtngg6ib/eval-%A.out  # Standard output of the script (Can be absolute or relative path). %A adds the job id to the file name so you can launch the same script multiple times and get different logging files
+#SBATCH --error=/vol/miltank/projects/bratsmets/multimae_project/logs/MultiUNETRv3-sincos_segmentation/qtngg6ib/eval-%A.err  # Standard error of the script
 #SBATCH --time=1-0:00:00  # Limit on the total run time (format: days-hours:minutes:seconds)
 #SBATCH --gres=gpu:1  # Number of GPUs if needed
 #SBATCH --cpus-per-task=16  # Number of CPUs (Don't use more than 24 per GPU)
 #SBATCH --mem-per-gpu=48G  # Memory in GB (Don't use more than 48GB per GPU unless you absolutely need it and know what you are doing)
+
+# export MODEL_PATH="/vol/miltank/projects/bratsmets/multimae_project/logs/MultiUNETRv3-sincos_segmentation/qtngg6ib"
 
 python eval.py -n /vol/miltank/projects/bratsmets/multimae_project/logs/MultiUNETRv3-sincos_segmentation/qtngg6ib -c epoch99 -b 2 -g 1 -w 0 -d dataloader_full-image_multilabel -s --sliding-window-overlap=0.25 -t multi; 
 python eval.py -n /vol/miltank/projects/bratsmets/multimae_project/logs/MultiUNETRv3-sincos_segmentation/qtngg6ib -c epoch99 -b 2 -g 1 -w 0 -d dataloader_full-image_multilabel -s --sliding-window-overlap=0.25 -t multi -e t1; 
