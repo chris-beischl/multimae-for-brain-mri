@@ -1,8 +1,9 @@
 defaults:
   - model: ViT-B
-  - framework_downstream_segmentation-multilabel_LOO
+  - framework_downstream_segmentation-multilabel
   - base_config
   - _self_
+  - leave_one_out
   # - debug_datasets
 
 name: UNETR_segmentation

@@ -3,6 +3,7 @@ defaults:
   - framework_downstream_segmentation-multilabel
   - base_config
   - _self_
+  - leave_one_out
 
 name: MultiUNETRv3-sincos_LOO_segmentation
 

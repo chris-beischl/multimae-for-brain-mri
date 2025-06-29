@@ -343,7 +343,6 @@ class MAEModularTrainer(ModularTrainer):
             with torch.set_grad_enabled(True): 
                 batch = self._generate_adversarial_batch(batch, self.adversarial_eta)
             # print(f"Finished generating adv. batch")
-        
         outputs = self.model(
             batch, return_as_image=False, return_as_dict=True
         )  # patch space okay for training
@@ -368,7 +367,6 @@ class MAEModularTrainer(ModularTrainer):
             sync_dist=True,
             batch_size=batch_size,
         )
-
         return total_loss
 
     # =========================================================================
