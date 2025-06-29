@@ -8,5 +8,5 @@
 #SBATCH --cpus-per-task=16  # Number of CPUs (Don't use more than 24 per GPU)
 #SBATCH --mem-per-gpu=64G  # Memory in GB (Don't use more than 48GB per GPU unless you absolutely need it and know what you are doing)
 
-python train.py --config-name=down_gbm-vs-mets_multivit_v4;
-python train.py --config-name=down_gbm-subtype_multivit_v4;
+python train.py --config-name=down_gbm-vs-mets_multivit_v4
+python train.py --config-name=down_gbm-subtype_multivit_v4

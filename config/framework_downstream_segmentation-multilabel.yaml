@@ -60,7 +60,7 @@ model:
         - out_channels: 3
         - multimodal: True
         - unetr_use_input: True
-        - unetr_version: 2
+        - unetr_version: 3
 
 training: 
   num_epochs: 100

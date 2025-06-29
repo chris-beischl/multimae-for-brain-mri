@@ -4,7 +4,7 @@ defaults:
   - base_config
   - _self_
 
-name: UNETR_segmentation
+name: UNETR_LOO_segmentation
 
 datasets: 
   combined_image: True
