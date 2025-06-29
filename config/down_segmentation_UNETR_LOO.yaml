@@ -6,7 +6,7 @@ defaults:
   - leave_one_out
   # - debug_datasets
 
-name: UNETR_segmentation
+name: UNETR_LOO_segmentation
 
 datasets: 
   combined_image: True
