@@ -555,17 +555,25 @@ class MAEModularTrainer(ModularTrainer):
             )
 
     def test_epoch_end(self, outputs):
+        full_test_results = []
         for task, task_module in self.task_modules.items():
             if task_module.log_metrics_at_epoch_end:
+                task_test_results = {
+                    "batch_idx": None, 
+                    "task": task
+                }
                 task_metrics, n_samples = task_module.epoch_end_comp_metrics()
                 for name, metric_value in task_metrics.items():
+                    task_test_results[name] = metric_value.item()
                     self.log(
-                        f"test/{name}/{task}",
+                        f"test/{self.checkpoint_name}/{self.test_exclude}/{name}/{task}",
                         metric_value,
                         on_epoch=True,
                         sync_dist=True,
                         batch_size=n_samples
                     )      
+                full_test_results.append(task_test_results)
+        self.test_results += full_test_results
 
     def visualize(self, batch, inputs, outputs):
         # combine tasks in input and output tasks:
