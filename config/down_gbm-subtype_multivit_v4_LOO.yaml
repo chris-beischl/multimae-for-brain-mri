@@ -1,0 +1,6 @@
+defaults:
+  - down_gbm-subtype_multivit_v4.yaml
+  - _self_
+  - leave_one_out.yaml
+
+name: MultiViT-LOO_gbm-subtype_v4

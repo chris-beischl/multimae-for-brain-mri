@@ -1,0 +1,6 @@
+defaults:
+  - down_gbm-vs-mets_multivit_v4.yaml
+  - _self_
+  - leave_one_out.yaml
+
+name: MultiViT-LOO_gbm-vs-mets_v4

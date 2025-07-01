@@ -1,0 +1,6 @@
+defaults:
+  - down_gbm-subtype_vit_v4.yaml
+  - _self_
+  - leave_one_out.yaml
+
+name: ViT-LOO_gbm-subtype_v4
