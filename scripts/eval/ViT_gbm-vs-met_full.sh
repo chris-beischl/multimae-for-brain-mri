@@ -1,6 +1,6 @@
 #!/bin/sh
 
-#SBATCH --job-name=eval_ViT_gbm-subtype_full
+#SBATCH --job-name=eval_ViT_gbm-vs-met_full
 #SBATCH --output=/vol/miltank/projects/bratsmets/multimae_project/logs/ViT_gbm-vs-mets_v4_pretrain_MAE/qmmszgs7/eval-%A.out  # Standard output of the script (Can be absolute or relative path). %A adds the job id to the file name so you can launch the same script multiple times and get different logging files
 #SBATCH --error=/vol/miltank/projects/bratsmets/multimae_project/logs/ViT_gbm-vs-mets_v4_pretrain_MAE/qmmszgs7/eval-%A.err  # Standard error of the script
 #SBATCH --time=1-0:00:00  # Limit on the total run time (format: days-hours:minutes:seconds)
