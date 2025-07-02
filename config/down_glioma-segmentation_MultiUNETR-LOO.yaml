@@ -1,0 +1,6 @@
+defaults:
+  - down_glioma-segmentation_MultiUNETR.yaml
+  - _self_
+  - leave_one_out.yaml
+
+name: MultiUNETR-LOO_glioma-segmentation

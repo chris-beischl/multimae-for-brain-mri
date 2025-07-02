@@ -1,0 +1,26 @@
+defaults:
+  - model: MultiViT-E3
+  - framework_downstream_metastasis-segmentation-multilabel
+  - base_config
+  - _self_
+
+name: MultiUNETR_metastasis-segmentation
+
+datasets: 
+  combined_image: False
+
+model:
+  model_params: 
+    img_size: [128, 128, 128]
+    drop_path_rate: 0.1
+    decoder_depth: 0 
+    attn_type: default
+    decoder_pos_embed_type: sincos
+    decoder_embed_dim: 384
+    output_tasks:
+      - seg:
+        - type: UNETROutputAdapter
+        - out_channels: 3
+        - multimodal: True
+        - unetr_use_input: True
+        - unetr_version: 3
