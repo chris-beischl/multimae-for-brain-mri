@@ -121,6 +121,13 @@ def test(base, exclude, test_path, checkpoint_name, sliding_window, test_loader)
     trainer.test(base, test_loader)
 
     exclude_str = base.test_exclude
+    
+    for task, task_module in base.task_modules.items():
+        filename = f"{'sw-' if sliding_window else ''}sample-results-{task}-{exclude_str}.csv"
+        results_file = test_path.joinpath(filename)
+        print(f"Saving {task} sample results at {results_file}")
+        pd.DataFrame(task_module.test_results).to_csv(results_file) 
+
     test_path.mkdir(parents=True, exist_ok=True)
     filename = f"{'sw-' if sliding_window else ''}results-{exclude_str}.csv"
     results_file = test_path.joinpath(filename)

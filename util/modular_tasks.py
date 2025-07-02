@@ -37,6 +37,7 @@ class TaskModule(pl.LightningModule):
         self.has_visualization = True
         self.log_metrics_at_epoch_end = False
         self.test_stage = cfg.testing.get('test_stage', False)
+        self.test_results = []
         
         self._get_loss()
         self._get_metrics()
@@ -147,7 +148,21 @@ class MultiMAEAutoencoderModule(TaskModule):
             else: 
                     metric_result = metric(pred, target)
                     metric_results[name] = metric_result
-        # print(metric_results)
+
+        if self.test_stage:
+            for sample_idx in range(pred.shape[0]): 
+                sample_values = {}
+                sample_values['dataset'] = batch['dataset'][sample_idx]
+                sample_values['patient_id'] = batch['patient_id'][sample_idx]
+                for name, metric in self.metrics.items():
+                    if target.device != metric.device:
+                        metric = metric.to(target.device)
+                    for channel_idx in range(target.shape[1]):  
+                        metric_result = metric(pred[sample_idx][None, channel_idx], target[sample_idx][None, channel_idx]).detach().cpu()
+                        sample_values[f"{name}-{channel_idx}"] = metric_result.item()
+                # print(sample_values)
+                self.test_results.append(sample_values)
+        
         return metric_results
 
     def visualize(self, batch, input, output, random_idx, axs):
@@ -208,17 +223,17 @@ class MultiMAESegmentationModule(TaskModule):
                     num_classes=self.num_seg_classes, 
                     input_format='one-hot' if self.multilabel else 'index'
                 ), 
-                "dice-no-bg": DiceScore(
-                    num_classes=self.num_seg_classes,
-                    average=average,
-                    input_format='one-hot' if self.multilabel else 'index', 
-                    include_background=False, 
-                ), 
-                "mIoU-no-bg": MeanIoU(
-                    num_classes=self.num_seg_classes, 
-                    input_format='one-hot' if self.multilabel else 'index', 
-                    include_background=False
-                )
+                # "dice-no-bg": DiceScore(
+                #     num_classes=self.num_seg_classes,
+                #     average=average,
+                #     input_format='one-hot' if self.multilabel else 'index', 
+                #     include_background=False, 
+                # ), 
+                # "mIoU-no-bg": MeanIoU(
+                #     num_classes=self.num_seg_classes, 
+                #     input_format='one-hot' if self.multilabel else 'index', 
+                #     include_background=False
+                # )
             }
         )
 
@@ -302,6 +317,23 @@ class MultiMAESegmentationModule(TaskModule):
             else: 
                 for i in range(metric_result.shape[0]): 
                     metric_results[f"{name}-{i}"] = metric_result[i]
+                    
+        if self.test_stage:
+            for sample_idx in range(pred.shape[0]): 
+                sample_values = {}
+                sample_values['dataset'] = batch['dataset'][sample_idx]
+                sample_values['patient_id'] = batch['patient_id'][sample_idx]
+                for name, metric in self.metrics.items():
+                    if target.device != metric.device:
+                        metric = metric.to(target.device)
+                    metric_result = metric(pred[sample_idx][None, ...], target[sample_idx][None, ...]).detach().cpu()
+
+                    if metric_result.dim() == 0: 
+                        sample_values[name] = metric_result.item()
+                    else: 
+                        for i in range(metric_result.shape[0]): 
+                            sample_values[f"{name}-{i}"] = metric_result[i].item()
+                self.test_results.append(sample_values)
 
         return metric_results
 
@@ -376,6 +408,7 @@ class MultiMAEClassificationModule(TaskModule):
         self.log_metrics_at_epoch_end = True
         self.metric_preds = []
         self.metric_targets = []
+        self.sample_vals = [] 
         
     def _get_loss(self):
         self.loss = [getattr(loss, name)(**opt) for name, opt in self.loss_cfg.items()][
@@ -422,15 +455,18 @@ class MultiMAEClassificationModule(TaskModule):
         target = batch[self.task].long()
         self.metric_preds.append(pred.detach())
         self.metric_targets.append(target.detach())
-        # return self._comp_metrics(pred, target)
-        # for name, metric in self.metrics.items():
-        #     if target.device != metric.device:
-        #         metric = metric.to(target.device)
-        #     if name == 'auroc':
-        #         metric_results[name] = metric(pred, target)
-        #     else:
-        #         metric_results[name] = metric(pred, target)
-        # return metric_results
+        
+        if self.test_stage:
+            for sample_idx in range(target.shape[0]):
+                sample_values = {}
+                if self.classification_task == 'binary': 
+                    sample_values['pred'] = (pred[sample_idx].detach().cpu() > 0.5).int().item()
+                else:
+                    sample_values['pred'] = torch.argmax(pred[sample_idx].detach().cpu()).item()
+                sample_values['target'] = target[sample_idx].detach().cpu().item()
+                sample_values['dataset'] = batch['dataset'][sample_idx]
+                sample_values['patient_id'] = batch['patient_id'][sample_idx]
+                self.test_results.append(sample_values)
         return {}
     
     def epoch_end_comp_metrics(self) -> dict: 
