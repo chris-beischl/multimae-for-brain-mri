@@ -51,6 +51,7 @@ datasets/*.py
 datasets/preprocessed/*
 recovered_files/
 notebooks/eval_results/*.csv
+notebooks/figures/*
 *.sh
 !scripts/*/*.sh
 !sbatch_train.sh
