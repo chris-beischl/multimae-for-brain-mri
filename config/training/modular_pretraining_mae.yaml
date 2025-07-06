@@ -1,0 +1,13 @@
+defaults: 
+  - modular_pretraining
+
+tasks:
+  type: 
+    - images: MultiMAEAutoencoderModule
+loss:
+  loss_instances:
+    - MSELoss: {}
+
+  loss_weights: [1.0]
+
+

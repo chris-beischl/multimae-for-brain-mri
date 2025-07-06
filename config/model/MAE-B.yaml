@@ -1,0 +1,19 @@
+defaults: 
+  - ViT-B
+  - _self_
+
+model_params:  
+  mask_ratio: 0.75
+  decoder_pos_embed_type: 'sincos'
+  use_x_attn_block: False
+  # normal MultiMAE would add one layer of CrossAttention which is not part of 
+  # the default MAE framework. Our Fullattention degrades to a normal 
+  # transformer block if only one task (images) is used.
+  attn_type: full  
+  decoder_depth: 8
+  decoder_embed_dim: 384
+  decoder_num_heads: 12
+  output_tasks:
+    - images: 
+        - type: SpatialOutputAdapter
+        - out_channels: 4

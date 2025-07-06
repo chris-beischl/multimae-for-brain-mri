@@ -1,0 +1,21 @@
+defaults:
+  - model: MultiViT-B
+  - framework_down_seg-met
+  - base_config
+  - _self_
+
+name: MultiUNETR_seg-met
+
+datasets: 
+  combined_image: False
+
+model:
+  model_params: 
+    img_size: [128, 128, 128]
+    drop_path_rate: 0.1
+    decoder_depth: 0 
+    output_tasks:
+      - seg:
+        - type: UNETROutputAdapter
+        - out_channels: 3
+        - unetr_use_input: True

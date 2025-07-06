@@ -1,0 +1,14 @@
+defaults:
+  - model: MultiViT-B
+  - framework_down_gbm-subtype
+  - base_config
+  - _self_
+
+name: MultiViT_gbm-subtype
+
+datasets: 
+  combined_image: False
+
+model:
+  model_params: 
+    drop_path_rate: 0.1

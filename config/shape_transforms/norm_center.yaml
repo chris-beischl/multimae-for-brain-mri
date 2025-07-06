@@ -1,0 +1,13 @@
+ScaleIntensityRangePercentilesd: 
+  keys: "images"
+  lower: 0.5
+  upper: 99.5
+  b_min: -1 
+  b_max: 1
+  clip: True
+  relative: False
+  channel_wise: True
+CenterSpatialCropd: 
+  keys: [images, seg, synthseg, synthseg_coarse] 
+  allow_missing_keys: True
+  roi_size: ${model.model_params.img_size}

@@ -1,0 +1,14 @@
+defaults:
+  - model: ViT-B
+  - framework_down_gbm-subtype
+  - base_config
+  - _self_
+
+name: ViT_gbm-subtype
+
+datasets: 
+  combined_image: True
+
+model:
+  model_params: 
+    drop_path_rate: 0.1

@@ -1,0 +1,81 @@
+defaults:
+  - train_transforms: weak
+  - norm_transforms: scale_intensity_-1_1.yaml
+  - shape_transforms: norm_rand_posnegcrop_multilabel
+  - base_config
+  - _self_
+
+name: down_seg-gbm
+
+general: 
+  train: True  
+  test: False  # True
+  gpus: 1 # 1 for GPU, 0 for CPU
+  seed: 0
+  log_pth: ./logs #directory to create a subdirectory for the experiment results
+  log_wandb: True
+  run_id: null
+  training_type: modular
+
+datasets:
+  train_paths_json: ./datasets/paths_balanced_glioma_train.json
+  val_paths_json: ./datasets/paths_balanced_glioma_val.json
+  test_paths_json: ./datasets/paths_balanced_glioma_test.json
+  sequences_to_use: [t1, t1c, t2, fla, seg]
+  label_csv: ./datasets/labels_all.csv
+
+loader:
+  num_workers: 16
+  batch_size:
+    train: 2 # per gpu, 19 seems to be the max for 48G
+    test: 2
+  shuffle:
+    train: True
+    test: False
+
+transforms:
+  train:
+    ${train_transforms}
+
+  shape: 
+    ${shape_transforms}
+  
+model:
+  model_params: 
+    decoder_embed_dim: 384
+    decoder_num_heads: 12
+    output_tasks:
+      - seg:
+        - type: UNETROutputAdapter
+        - out_channels: 3
+        - unetr_use_input: True
+
+training: 
+  num_epochs: 100
+  gradient_clip_val: 0.5 
+  grad_acc_steps: 1
+  ckpt_frequency: 25
+  monitoring:
+    frequency: 1 
+  log_images_every_nth_val: 10
+  log_metrics_every_nth_val: 10
+  optimizer:
+    AdamW:
+      lr: 1e-4
+      weight_decay: 0.05  
+  scheduler:
+    CosineSchedulerWithWarmup: 
+      warmup_epochs: 40
+      total_epochs: ${training.num_epochs}
+  tasks:
+    type: 
+      - seg: MultiMAEMultilabelSegmentationModule
+  loss:
+    loss_instances:
+      - DiceLoss:
+          include_background: True
+          to_onehot_y: False
+          softmax: False
+          sigmoid: True
+
+testing: {}

@@ -1,0 +1,18 @@
+RandZoomd: 
+  keys: ["images", "seg", "synthseg", "synthseg_coarse"]
+  allow_missing_keys: True
+  prob: 0.2
+  min_zoom: 1.0 
+  max_zoom: 1.4
+  mode: ['trilinear', 'nearest-exact', 'nearest-exact', 'nearest-exact']
+RandFlipd: 
+  keys: ["images", "seg", "synthseg", "synthseg_coarse"]
+  allow_missing_keys: True
+  prob: 0.2
+  spatial_axis: [0, 1]  # Flips: 0 = Saggital plane, 1 = Coronal plane, 2 = Transverse plane
+RandAdjustContrastd: 
+  keys: ["images"]
+  allow_missing_keys: True
+  prob: 0.2
+  gamma: [1.0, 2.0]  # what's a good value? 
+  retain_stats: True  # as in nnU-Net 
