@@ -132,42 +132,6 @@ def load_trainer_model(
     return trainer.to(device)
 
 
-CONVERSIONS = [
-    ("/vol/miltank/datasets/glioma/glioma_public/", "/data/cerdur/glioma/"),
-    ("/vol/miltank/projects/bratsmets/", "/data/cerdur/brats-mets/"),
-    ("/vol/miltank/datasets/AURORA/", "/data/cerdur/aurora/Data/Aurora_Data/"),
-]
-
-
-def convert_paths_file(
-    path, to: Literal["workstation", "cluster"] = "workstation", target_path: str = None
-):
-    assert to in [
-        "workstation",
-        "cluster",
-    ], f"'to' argument must be either 'workstation' or 'cluster'! Is '{to}'."
-    fr, to = (0, 1) if to == "workstation" else (1, 0)
-
-    with open(path, "r") as f:
-        paths_buffer = json.load(f)
-
-    new_paths = []
-    for data_path in paths_buffer:
-        for conv in CONVERSIONS:
-            if data_path.startswith(conv[fr]):
-                data_path = data_path.replace(conv[fr], conv[to])
-                break
-        new_paths.append(data_path)
-
-    target_path = target_path if target_path is not None else path
-    
-    print(target_path)
-    with open(target_path, "w") as f:
-        json.dump(
-            new_paths, f, 
-        )
-
-
 def visualize(
     batch=None,
     pred=None,
